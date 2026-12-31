@@ -168,6 +168,8 @@ def handler(helper, port=PORT):
         def do_GET(self):
             if self.headers.get("Host") not in ours:
                 return self.send(b"", "text/plain", 403)
+            if self.path in ("/app.png", "/favicon.ico"):
+                return self.send((ROOT / "gzwhelper" / "app.png").read_bytes(), "image/png", cache="max-age=86400")
             if self.path == "/favicon.ico":
                 return self.send(b"", "image/x-icon", 204)
             if self.path == "/":
@@ -176,7 +178,7 @@ def handler(helper, port=PORT):
                 return self.send(picture, "image/jpeg", cache="max-age=86400")
             if self.path == "/state":
                 return self.send(json.dumps(helper.view()).encode(), "application/json")
-            m = re.fullmatch(r"/lib/(three|orbit|splats)\.js|/(town)\.js", self.path)
+            m = re.fullmatch(r"/lib/(three|orbit|splats|icons)\.js|/(town)\.js", self.path)
             if m:
                 return self.send((ROOT / "gzwhelper" / ("town.js" if m[2] else f"lib/{m[1]}.js")).read_bytes(), "text/javascript; charset=utf-8", cache="max-age=86400" if m[1] else "no-store")
             m = re.fullmatch(r"/place/([a-z0-9-]+)\.ply", self.path)
@@ -268,9 +270,10 @@ def main():
             pass
     else:
         import webview
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GrayZoneHelper")      # its own taskbar button, not Python's
         webview.create_window("Gray Zone helper", f"http://127.0.0.1:{args.port}/", screen=second_screen(webview),
                               width=1500, height=950, background_color="#12160f")
-        webview.start()
+        webview.start(icon=str(ROOT / "gzwhelper" / "app.ico"))
     helper.watcher.stop_flag.set()
     if not args.no_watch:
         helper.watcher.join(5)

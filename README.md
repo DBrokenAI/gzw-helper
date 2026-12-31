@@ -32,6 +32,7 @@ For updates: `git pull`, then `setup.cmd` again.
 - 3D is put aside: `SHOW_3D = True` in `app.py` brings back the Scan button and the 3D boxes
 - Scan: `scan.py` records a walk in colour to `data/scans` (3 GB at most, only while switched on) so a place can be rebuilt in 3D; `towns.py` and `town.js` show the 3D view once a place is marked `ready` in `data/sites.json`
 - 3D buildings: `tools/sfm/Scripts/python.exe tools/build_place.py data/scans/<scan> --id <id> --name "<name>"` turns one walk into a building in `data/places`; it then shows as a blue 3D box on the map. It uses [pycolmap](https://github.com/colmap/colmap) (where you stood), [Brush](https://github.com/ArthurBrussee/brush) v0.3.0 (photos to 3D, runs on AMD cards, `tools/brush`) and [GaussianSplats3D](https://github.com/mkkellogg/GaussianSplats3D) (the viewer, `gzwhelper/lib/splats.js`). Open the in-game map once or twice during a walk so the building can be placed; otherwise give `--pin`
+- Icons: `gzwhelper/lib/icons.js`, from [game-icons.net](https://game-icons.net) under CC BY 3.0, artists credited in `icons.LICENSE`; the app's own icon is `gzwhelper/app.ico`
 - Live testing page: `/live`, fed by `python -m gzwhelper.live`
 - Practice pictures: small game views in `data/practice` (300 MB at most, switch on the Trip tab), only for tuning the tracker; delete the folder's pictures once it is tuned
 - Outposts: names, owner (triangle colour) and lock timer are learned from your own map as you view it

@@ -33,6 +33,7 @@ if (-not $NoShortcut) {
     $link.TargetPath = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'
     $link.Arguments = '-m gzwhelper.app'
     $link.WorkingDirectory = $PSScriptRoot
+    $link.IconLocation = Join-Path $PSScriptRoot 'gzwhelper\app.ico'
     $link.Save()
 }
 Write-Host "`nReady. Start it with the 'Gray Zone helper' shortcut on the desktop." -ForegroundColor Green
