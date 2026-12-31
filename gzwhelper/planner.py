@@ -51,6 +51,18 @@ def shortest(start, points, exits=()):
     return best, length(best)
 
 
+def steady(start, order, old, exits=()):
+    """Your stops in the order you had them, new ones slipped in where they cost least,
+    unless that has become clearly longer than the best order."""
+    def length(o):
+        return dist(start, o[0]) + sum(dist(a, b) for a, b in zip(o, o[1:])) + min((dist(o[-1], z) for z in exits), default=0)
+    rank = {id(p): next((i for i, (x, y) in enumerate(old) if hypot(p["x"] - x, p["y"] - y) < .8), None) for p in order}
+    kept = sorted((p for p in order if rank[id(p)] is not None), key=lambda p: rank[id(p)])
+    for p in (p for p in order if rank[id(p)] is None):
+        kept = min((kept[:i] + [p] + kept[i:] for i in range(len(kept) + 1)), key=length)
+    return kept if length(kept) <= 1.25 * length(order) + 3 else order
+
+
 class Planner:
     def __init__(self, guide):
         self.g = guide
@@ -76,6 +88,16 @@ class Planner:
                     chain(n, seen)
             return seen
         self.opens = {tid: len({guide["tasks"][t]["name"] for t in chain(tid, set())} - {guide["tasks"][tid]["name"]}) for tid in after if tid in guide["tasks"]}
+        # Keys the source links to a quest. Each faction has its own copy of some quests, with the key of its own town.
+        self.task_keys, named = {}, defaultdict(list)
+        for tid, t in guide["tasks"].items():
+            named[t["name"]].append(tid)
+        for kid, k in guide.get("key_guide", {}).items():
+            for q in k["quests"]:
+                ids = named[q]
+                own = [t for t in ids if guide["tasks"][t]["region"] == k["region"]]
+                for t in own or (ids if len({guide["tasks"][t]["region"] for t in ids}) == 1 else []):
+                    self.task_keys.setdefault(t, []).append(kid)
         self.key_names = sorted(((k["name"].lower(), kid) for kid, k in guide["keys"].items()), key=lambda x: -len(x[0]))
 
     def learn(self, places):
@@ -207,9 +229,13 @@ class Planner:
             return hunts
         return [{"x": c["x"], "y": c["y"], "text": (t["goals"] or [t["summary"]])[0], "task": tid, "kind": "area", "exact": False}]
 
-    def plan(self, tasks, position, have, details={}, goals={}, built={}, fights=(), outposts={}, been=(), now=0, both=()):
+    def plan(self, tasks, position, have, details={}, goals={}, built={}, fights=(), outposts={}, been=(), now=0, both=(), keep=None, guests=()):
         """tasks: {id: status}. Returns trips, best first. A trip covers quests you
-        are on and ones you could accept, and goes on to others close by."""
+        are on and ones you could accept, and goes on to others close by.
+        keep: what hold() gave for the trip you are on. It stays first, in the same
+        order, and only takes in new goals right beside its stops.
+        guests: quests you asked to take along that are not yours (yet). They only
+        count for that trip, never for others."""
         known = [t for t in tasks if t in self.g["tasks"]]
         active = [t for t in known if tasks[t] == "active"]
         waiting = [t for t in known if tasks[t] == "available"]
@@ -224,7 +250,7 @@ class Planner:
                 placeless.append(tid)
 
         # Group goals that sit close together, so one trip covers several.
-        left, stops = list(everything), []
+        left, stops = [g for g in everything if g["task"] not in guests], []
         while left:
             seed = max(left, key=lambda g: sum(3 if o in active else 1 for o in {o["task"] for o in left if dist(g, o) <= NEAR}))
             group = [g for g in left if dist(seed, g) <= NEAR]
@@ -242,17 +268,37 @@ class Planner:
                 + min(len(s["parts"]), 4) + min(sum(l["n"] for l in s["loot"]), 6) * .5 \
                 - s["risk"] - (dist(pos, s) * .25 if pos else 0)
 
-        while stops and len(trips) < 8:
+        held = keep and self._held(keep, everything, set(active), set(waiting), lambda group: self._stop(group, set(active), pos, short, fights, outposts))
+        if held:
+            best, *rest = held
+            best["score"], best["then"] = worth(best), []
+            here = best
+            for s in rest:
+                best["then"].append(dict(s, cells=round(dist(here, s), 1), way=way(here, s)))
+                here = s
+            self._route(best, pos, been, outposts, now, keep)
+            if not best["over"]:
+                best["held"] = True
+                for s in held:
+                    done |= cover(s)
+                trips.append(best)
+
+        # Every quest you accepted gets a trip, however many that takes; the rest stop at eight.
+        while stops and (len(trips) < 8 or any(set(s["tasks"]) - {c if isinstance(c, str) else c[0] for c in done} for s in stops)):
             stops = [s for s in stops if cover(s) - done]
             if not stops:
                 break
-            best = max(stops, key=worth)
+            # Trips are made of quests you accepted. Ones you could still accept count where
+            # you pass anyway, or as trips of their own after yours.
+            pool = lambda: stops if both else [s for s in stops if s["tasks"]]
+            own = bool(pool())
+            best = max(pool() if own else stops, key=worth)
             best["score"], best["then"] = worth(best), []
             stops.remove(best)
             done |= cover(best)
             here = best
             while len(best["then"]) < 2:        # carry on to the nearest stop within about 1.2 km
-                near = [s for s in stops if cover(s) - done and dist(here, s) <= 12]
+                near = [s for s in (pool() if own else stops) if cover(s) - done and dist(here, s) <= 12]
                 if not near:
                     break
                 nxt = min(near, key=lambda s: dist(here, s))
@@ -260,7 +306,7 @@ class Planner:
                 done |= cover(nxt)
                 best["then"].append(dict(nxt, cells=round(dist(here, nxt), 1), way=way(here, nxt)))
                 here = nxt
-            self._route(best, pos, been, outposts, now)
+            self._route(best, pos, been, outposts, now, only=not both)
             trips.append(best)
         trips.sort(key=lambda t: t["over"])          # every stop visited: the next trip moves up
         # Still standing where the last trip ended: every flight starts with walking to a landing zone.
@@ -268,6 +314,66 @@ class Planner:
         for t in trips:
             t["leave"] = done[0]["out"] if done and not t["over"] and not t["walk"] else None
         return {"stops": trips, "placeless": placeless, "shopping": shop}
+
+    def hold(self, trip):
+        """What to remember of a trip, so new quests don't turn it into another one."""
+        return {"stops": [{"x": s["x"], "y": s["y"], "goals": s["goals"]} for s in [trip, *trip["then"]]],
+                "order": [[p["x"], p["y"]] for p in trip["route"]], "lz": trip["lz"]["name"]}
+
+    def nearby(self, trip, options, pos=None, details={}, been=(), no=()):
+        """Quests worth asking about: {task: 'own', 'mate' or 'free'} that are not on this
+        trip but have a place close to the way still ahead, the smallest detour first."""
+        route = [p for p in trip["route"] if not p["been"]]
+        if trip["over"] or not route:
+            return []
+        on = {t for p in trip["route"] for t in p["tasks"]}
+        path = [pos if trip["walk"] and pos else trip["lz"], *route, trip["out"]]
+
+        def off(g):
+            far = [dist(pos, g)] if trip["walk"] and pos else []
+            for a, b in zip(path, path[1:]):
+                dx, dy = b["x"] - a["x"], b["y"] - a["y"]
+                k = min(max(((g["x"] - a["x"]) * dx + (g["y"] - a["y"]) * dy) / (dx * dx + dy * dy or 1), 0), 1)
+                far.append(hypot(a["x"] + k * dx - g["x"], a["y"] + k * dy - g["y"]))
+            return min(far)
+        out = []
+        for tid, kind in options.items():
+            if tid in on or tid in no or tid not in self.g["tasks"]:
+                continue
+            goals = [g for g in self._goals(tid, details.get(tid), pos) if g["kind"] == "goal" and f"{g['x']:.2f},{g['y']:.2f}" not in been]
+            near = [g for g in goals if off(g) <= (3 if kind == "free" else 5)]
+            if not near:
+                continue
+            way, extra = list(path), 0.0
+            for g in near:
+                cost, i = min((dist(way[i - 1], g) + dist(g, way[i]) - dist(way[i - 1], way[i]), i) for i in range(1, len(way)))
+                way.insert(i, g)
+                extra += cost
+            if extra <= 12:
+                first = min(near, key=off)
+                out.append({"task": tid, "kind": kind, "n": len(near), "of": len(goals), "off": round(off(first), 1), "extra": round(extra, 1), "x": first["x"], "y": first["y"], "goals": near})
+        return sorted(out, key=lambda q: (q["kind"] == "free", q["extra"]))
+
+    def _held(self, keep, everything, active, waiting, stop):
+        """The kept trip's stops with what is still to do there, plus goals beside its route."""
+        have = {}
+        for g in everything:
+            have.setdefault(g["task"], []).append(g)
+        beside = lambda g: g["task"] not in keep.get("no", ()) and any(hypot(g["x"] - x, g["y"] - y) <= 1.5 for x, y in keep["order"])
+        groups, used = [[] for _ in keep["stops"]], []
+        for group, old in zip(groups, keep["stops"]):
+            for g in old["goals"]:
+                same = next((h for h in have.get(g["task"], ()) if dist(g, h) < .1 and h["text"] == g["text"]), None)
+                # Search spots are picked near you, so they change as you walk: keep the ones you set out for.
+                if same or g["kind"] == "hunt" and any(h["kind"] == "hunt" for h in have.get(g["task"], ())):
+                    group.append(same or g)
+                    used.append(same or g)
+        if not used:
+            return None
+        for g in everything:
+            if not any(g is u for u in used) and beside(g) and not (g["kind"] == "hunt" and any(u["task"] == g["task"] for u in used)):
+                min(zip(groups, keep["stops"]), key=lambda c: dist(c[1], g))[0].append(g)
+        return [s for s in map(stop, filter(None, groups)) if s["tasks"] or not active]
 
     def team(self, mine, theirs, *rest):
         """The one trip that helps you and your teammates most, or None. Both lists
@@ -291,11 +397,12 @@ class Planner:
             s["theirs"], s["both"] = [t for t in ids if t not in mine], [t for t in ids if t in mine and t in theirs]
         return dict(best[1], team=True)
 
-    def _route(self, trip, pos=None, been=(), outposts={}, now=0):
+    def _route(self, trip, pos=None, been=(), outposts={}, now=0, keep=None, only=True):
         """The walk itself. Every point is one of the trip's own markers, never a
         spot in between, and the landing zone is the one that makes it shortest."""
-        points = []
-        for g in sorted((g for s in [trip, *trip["then"]] for g in s["goals"]), key=lambda g: not g.get("exact", True)):
+        points, legs = [], [trip, *trip["then"]]
+        mine = {t for s in legs for t in s["tasks"]}
+        for g in sorted((g for s in legs for g in s["goals"] if not only or not mine or g["task"] in mine), key=lambda g: not g.get("exact", True)):
             p = next((p for p in points if dist(p, g) < .8), None)
             if not p:
                 points.append(p := {"x": g["x"], "y": g["y"], "rough": not g.get("exact", True) and g["kind"] != "hunt", "tasks": []})
@@ -320,6 +427,9 @@ class Planner:
         trip["walk"] = bool(pos) and min(dist(pos, p) for p in points + ([first] if first else [])) <= 8        # close enough already: no flight
         if trip["walk"]:
             order = shortest(first or pos, points, exits)[0]
+        if keep:
+            lz = next((z for z in usable if z["name"] == keep["lz"]), lz)
+            order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits)
         here = pos if trip["walk"] else lz
         if first:
             first.update(cells=round(dist(here, first), 1), way=way(here, first))
@@ -410,7 +520,7 @@ class Planner:
                              "cells": round(dist(s, v[0]), 1)} for k, v in groups.items()),
                            key=lambda b: (order.index(b["kind"]), b["cells"]))[:6]
         text = " ".join(" ".join([self.g["tasks"][t]["summary"]] + self.g["tasks"][t]["goals"]) for t in both).lower()
-        s["keys"] = [k for n, k in self.key_names if n in text]
+        s["keys"] = list(dict.fromkeys([k for n, k in self.key_names if n in text] + [k for t in s["tasks"] + s["pick_up"] for k in self.task_keys.get(t, ())]))
         s["bring"] = sorted({i for t in both for i in self.g["tasks"][t]["items"]})
         near, count = np.flatnonzero(np.hypot(self._spots[:, 0] - x, self._spots[:, 1] - y) <= LOOT_NEAR), {}
         for i in near:

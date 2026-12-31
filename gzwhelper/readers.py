@@ -86,6 +86,20 @@ def read_tasks_tab(rows, matcher, faction=None, regions=()):
     return found
 
 
+def read_task_groups(rows, matcher, faction=None, regions=()):
+    """[(region or None, how many quests the game says it has, the ones on screen)].
+    None is the region whose heading is scrolled off the top."""
+    heads = sorted((r["y"], m[1], int(m[2])) for r in rows if (m := re.match(r"(.+?)\s*Region\s*\((\d+)\)", r["t"])))
+    known, out = {_plain(r): r for r in regions if r}, []
+    for i, (y, name, n) in enumerate([(-1, None, None), *heads]):
+        end = heads[i][0] if i < len(heads) else 9999
+        part = [r for r in rows if y <= r["y"] < end]
+        ids = list(read_tasks_tab(part, matcher, faction, regions))
+        if name is None or _plain(name) in known:
+            out.append((name and known[_plain(name)], n, ids))
+    return out
+
+
 def read_task_panel(rows, matcher, faction=None, regions=()):
     """The quest you have open: its status and each goal with its count.
     A goal cut off at the bottom keeps its count under an empty name."""
@@ -187,10 +201,13 @@ def _plain(text):
 def read_places(rows, scale, guide_lz, regions):
     """Landing zones and towns as your own map shows them, plus which guide
     landing zones should be in view but are not there."""
-    if not scale or 1 / scale["ax"] < 25:      # zoomed out, the map hides them
+    if not scale:
         return {"lz": {}, "region": {}, "absent": []}
     to_x = lambda px: scale["ax"] * px + scale["bx"]
     to_y = lambda py: scale["ay"] * py + scale["by"]
+    base = next(([round(to_x((r["x"] + r["x2"]) / 2), 1), round(to_y((r["y"] + r["y2"]) / 2 - ANCHOR), 1)] for r in rows if _plain(r["t"]) == "basecamp"), None)
+    if 1 / scale["ax"] < 25:                   # zoomed out, the map hides many of them
+        return {"lz": {}, "region": {}, "absent": [], "base": base}
     lz_names, region_names = {_plain(z["name"]): z for z in guide_lz}, {_plain(r): r for r in regions if r}
     lz, region = {}, {}
     for r in rows:
@@ -207,7 +224,7 @@ def read_places(rows, scale, guide_lz, regions):
     absent = [z["name"] for z in guide_lz if z["name"] not in lz
               and x0 + m < (z["x"] - scale["bx"]) / scale["ax"] < x1 - m
               and y0 + m < (z["y"] - scale["by"]) / scale["ay"] < y1 - m]
-    return {"lz": lz, "region": region, "absent": absent if len(lz) >= 3 else []}
+    return {"lz": lz, "region": region, "base": base, "absent": absent if len(lz) >= 3 else []}
 
 
 def read_faction(rows):

@@ -34,7 +34,7 @@ class Watcher(threading.Thread):
         self.stop_flag = threading.Event()
         self.ocr = self.compass = None
         self.fit, self._sought, self._dark, self.seen = fit.Fit(state.d.get("fit")), 0.0, None, {}
-        self._prev = self._done = self._scale = None
+        self._prev = self._done = self._scale = self._late = None
         self._wait_until = 0.0
 
     def run(self):
@@ -66,6 +66,10 @@ class Watcher(threading.Thread):
                     self.seen = {"window": cap.size, "game": (frame.shape[1], frame.shape[0]), "light": round(float(frame[::16, ::16].mean()), 1), "settings": cap.how}
                     self._dark = (self._dark or time.time()) if self.seen["light"] < 1.5 else None
                     self.look(self.fitted(frame, time.time()))
+                    self.track.guess()
+                    if self.track.landed:
+                        self.state.see_position([round(v, 2) for v in self.track.landed], flew=True)
+                        self.track.landed = None
                     if self.tab is None:
                         self.find_compass(self.fit.game(frame), time.time())
                         if self._dark and time.time() - self._dark > 10:
@@ -99,9 +103,14 @@ class Watcher(threading.Thread):
         now = now or time.time()
         tab = screens.active_tab(frame)
         self.tab = tab
+        if self._late and tab != "tasks":               # you accepted something and left at once: read that last picture now
+            late, self._late = self._late, None
+            self.read("tasks", mapread.normalise(late[1]), late[0])
+            self.reads["tasks"] = late[0]
+            self.state.save()
         if tab not in ("map", "tasks", "character", "hideout", "vendors"):
             on = now - self._heading_at < 3
-            self.note = "Watching" if not on else "Following you by compass" if self.track.fixed else "Open your map once so the helper knows where you start"
+            self.note = "In the air" if self.track.flight else "Watching" if not on else "Following you by compass" if self.track.fixed else "Open your map once so the helper knows where you start"
             self._prev = None
             return False
         # Read only once the picture has settled, and only if it changed.
@@ -110,13 +119,18 @@ class Watcher(threading.Thread):
         self._prev = small
         if tab == "map" and self._scale and self._done and np.abs(small - self._done[1]).mean() < 0.35:
             self.fights(mapread.normalise(frame), now)      # a new circle is too small to count as a change
+            f = self.track.flight
+            at = f and now < f["end"] - 2 and mapread.find_heli(mapread.normalise(frame), self._scale)
+            if at:                                          # so is your helicopter moving on
+                self.track.fly(*at, now, f["end"] - now, f["to"])
         same = self._done is not None and self._done[0] == tab and np.abs(small - self._done[1]).mean() < 0.35
+        self._late = (now, frame.copy()) if tab == "tasks" and not same else None
         if not settled or same or now < self._wait_until:
             return False
         self.note = f"Reading {tab}"
         t = time.time()
         self.read(tab, mapread.normalise(frame), now)
-        self._done = (tab, small)
+        self._done, self._late = (tab, small), None
         self._wait_until = now + max(1.5, 2 * (time.time() - t))
         self.last_read = {"tab": tab, "at": now}
         self.reads[tab] = now
@@ -231,16 +245,23 @@ class Watcher(threading.Thread):
                 self.scan.fix(now, r["position"])
                 if now - self._pins_at < 600:
                     self.practice.map(now, frame)
+            flight = None if r["position"] else self.flying(frame, now)
             rows = readers.lines(self.ocr, frame, readers.MAP_TASKS)
             st.see_tasks(readers.read_task_list(rows, self.matcher, st.d["faction"]), now)
             rows = readers.lines(self.ocr, frame, readers.MAP_VIEW)
             st.d["faction"] = st.d["faction"] or readers.read_faction(rows)
-            st.see_places(readers.read_places(rows, r["scale"], self.guide["lz"], self.regions))
+            places = readers.read_places(rows, r["scale"], self.guide["lz"], self.regions)
+            st.see_places(places)
+            if flight and self.track.flight and not self.track.flight["to"]:     # this same look may show where home is
+                self.track.fly(*flight[:4], self.destination(flight[4]))
             st.see_outposts(readers.read_outposts(frame, rows, r["scale"], self.not_outposts), now)
             self.fights(frame, now)
         elif tab == "tasks":
             who = self.matcher, st.d["faction"], self.regions
-            st.see_tasks(readers.read_tasks_tab(readers.lines(self.ocr, frame, readers.TASK_LIST), *who), now)
+            rows = readers.lines(self.ocr, frame, readers.TASK_LIST)
+            st.see_tasks(readers.read_tasks_tab(rows, *who), now)
+            st.d["tasks_read"] = now
+            st.see_groups(readers.read_task_groups(rows, *who), {t: v["region"] for t, v in self.guide["tasks"].items()}, now)
             panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who)
             if panel:
                 st.see_panel(panel, now)
@@ -256,6 +277,24 @@ class Watcher(threading.Thread):
             self.sample(tab, frame)
         elif tab == "vendors":
             self.sample(tab, frame)
+
+    def destination(self, name):
+        """Where a flight goes, by the name in the air traffic list."""
+        plain = readers._plain(name)
+        z = next((z for z in self.guide["lz"] if readers._plain(z["name"]) == plain), None)
+        if z:
+            return z["name"], z["x"], z["y"]
+        base = self.state.d["places"].get("base")
+        return ("Base Camp", *base) if plain.startswith("base") and base else None
+
+    def flying(self, frame, now):
+        """No arrow on the map: are you in your helicopter?"""
+        at = mapread.find_heli(frame, self._scale)
+        trip = at and mapread.read_flight(self.ocr, frame)
+        if not trip:
+            return None
+        self.track.fly(*at, now, trip[1], self.destination(trip[0]))
+        return *at, now, trip[1], trip[0]
 
     def fights(self, frame, now):
         zones = mapread.find_zones(frame, self._scale) if self._scale else []

@@ -22,7 +22,8 @@ To run from source instead: install Python 3.12, then `setup.cmd`.
 - **Live positions:** in the Team tab one player presses Start a team and pastes the copied invite to the other, who copies it and presses Join with copied invite. It works from different networks and comes back by itself after a restart
 - **Routes:** Share route sends the trip to the team, where it opens by itself. Without a team it is copied as a code to paste in a chat, and Load teammate's route opens it
 
-- **One trip for all of you:** while you are in a team the first trip covers quests from each of you, marked by whose they are. Share route sends exactly those stops
+- **One trip for all of you:** in the Team tab, a trip that covers quests from each of you, marked by whose they are. Share route sends exactly those stops
+- **Asks about quests close by:** when a quest of yours, of a teammate, or one you could accept lies close to the way ahead (`planner.nearby`), it asks if you want to add it. Nothing joins your trip until you say yes
 
 Positions, the names of your open quests and shared routes go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
 
@@ -40,10 +41,15 @@ A few times a day the helper asks GitHub whether a new version is out and, once 
 - After a game patch: `.venv\Scripts\python.exe -m gzwhelper.build_data` refreshes the task and loot data
 - Quest details: fetched once from Zone Intel for the quests you are on, then kept in `data/quests`
 - PvP: `gzwhelper/pvp.py` holds player reports; red circles read from your own map are remembered in `data/state.json`
-- Trips: quests you are on plus ones you could accept, up to two more stops nearby, scored on quests, hideout parts, loot, distance and PvP risk (`planner.py`)
-- Map: "This trip" shows only the numbered stops of one trip; "Whole map" and the other tabs show every layer. Every marker stands on a real spot, never an average
+- Trips: made of quests you accepted; ones you could still accept count only where you pass anyway, or as trips of their own after yours; up to two more stops nearby, scored on quests, hideout parts, loot, distance and PvP risk (`planner.py`)
+- Main screen ("Now"): the next steps, then one line each for quests, what to bring, loot, parts, danger, landing zones, team and other trips; each opens in place (`fold` in `ui.html`)
+- Map: "My quests" shows every quest you accepted by name (a hollow dot: only the region is known); "This trip" puts the numbered stops first and shows only the numbered stops of one trip; "Whole map" and the other tabs show every layer. Every marker stands on a real spot, never an average
 - Following you: `hud.py` reads the compass and which way the scene moves (`motion`: turning is taken out, so running sideways or diagonally counts right), `track.py` turns that into an estimated position with a walking and a running speed, and each look at your map corrects it and your pace
 - Live dot: a second thread reads the compass and steps about ten times a second (`FastCompass` matches `data/compass.npy`, a picture of the whole compass ring built from the game; if a patch changes the compass it falls back to slow text reading), the page asks `/me` just as often and glides between answers
+- Your trip stays: accepting quests adds stops right beside your route but never swaps or reorders it (`planner.hold`); a clearly better trip is offered with a Switch button
+- Quest list: when the game's own count for a region is fully read, quests no longer in it are dropped (`state.see_groups`)
+- Learning how you move: `learn.py` keeps each walk between two map checks as a few numbers and works out your walking and running speed, compass offset and more. From 8 walks on it is used, but only while it beats the simple way on walks it was not worked out from
+- Helicopter flights: on board the game hides your arrow, so the green helicopter and the air traffic list are read instead; look at the map once in the air
 - Trips that move on: standing at a stop for 20 seconds ticks it off (forgotten after 4 hours); already near the stops means no flight
 - Fewer failed tasks: each trip says what to accept and what to leave. `state.py` (`losses`) notes which tasks failed while you were on them and which stayed
 - What a quest leads to: `Planner.opens` counts the quests after it in its chain, and trips prefer quests that lead to more

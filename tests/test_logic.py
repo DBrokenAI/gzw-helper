@@ -135,7 +135,8 @@ def test_trips_include_quests_you_could_accept_and_avoid_fights():
     g = guide({"a": task("A", spots=[spot(149, 150)]), "b": task("B", spots=[spot(151, 150)]), "c": task("C", spots=[spot(150, 160)])})
     st = {"a": "active", "b": "available", "c": "available"}
     trip = Planner(g).plan(st, None, {})["stops"][0]
-    assert trip["tasks"] == ["a"] and trip["pick_up"] == ["b"] and [t["pick_up"] for t in trip["then"]] == [["c"]]
+    assert trip["tasks"] == ["a"] and trip["pick_up"] == ["b"] and not trip["then"]
+    assert [t["pick_up"] for t in Planner(g).plan(st, None, {})["stops"]] == [["b"], ["c"]]        # not accepted: a trip of its own, after yours
     calm = Planner(g).plan(st, None, {})["stops"][0]["score"]
     hot = Planner(g).plan(st, None, {}, fights=[{"x": 150, "y": 150}], outposts={"Thor": {"x": 152, "y": 150, "owner": "enemy"}})["stops"][0]
     assert hot["score"] == calm - 9 and hot["foes"][0]["name"] == "Thor"

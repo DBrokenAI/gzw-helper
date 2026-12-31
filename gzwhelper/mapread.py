@@ -133,6 +133,39 @@ def find_arrow(frame):
     return (float(c[0] + x0), float(c[1] + y0)), 1
 
 
+def _lime(img):
+    """Shapes in the green the map uses for your own helicopter: [(x, y, w, h)] in img."""
+    mask = cv2.inRange(cv2.cvtColor(img, cv2.COLOR_BGR2HSV), (36, 170, 150), (52, 255, 255))
+    n, _, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)))
+    return [tuple(int(v) for v in st[i, :4]) for i in range(1, n) if st[i, 4] >= 350 and 26 <= st[i, 2] <= 40 and 26 <= st[i, 3] <= 42]
+
+
+def find_heli(frame, scale):
+    """Where the helicopter you ordered is, or None. On board the game shows it instead of your arrow."""
+    y0, y1, x0, x1 = MAP_BOX
+    hits = [(x + x0 + w / 2, y + y0 + h / 2) for x, y, w, h in _lime(frame[y0:y1, x0:x1])]
+    hits = [(x, y) for x, y in hits if not any(a < y < b and c < x < d for a, b, c, d in PANELS)]
+    if len(hits) != 1 or not scale:
+        return None
+    x, y = scale["ax"] * hits[0][0] + scale["bx"], scale["ay"] * hits[0][1] + scale["by"]
+    return (round(x, 2), round(y, 2)) if 60 < x < 280 and 80 < y < 200 else None
+
+
+def read_flight(ocr, frame):
+    """Your own line in the Faction Air Traffic list: (destination, seconds left),
+    or None unless that helicopter is on its way there with passengers. An empty
+    one flying home can cover your arrow, so the icon alone proves nothing."""
+    y0, y1, x0, x1 = PANELS[1][0], PANELS[1][1], 84, 140
+    mine = _lime(frame[y0:y1, x0:x1])
+    if len(mine) != 1:
+        return None
+    top = mine[0][1] + y0
+    rows = [t for t, _, score in ocr(cv2.resize(frame[top - 14:top + 50, 136:410], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)) if score > .6]
+    left = next((m for t in rows if (m := re.search(r"at destination\D*(\d+):(\d\d)", t, re.I))), None)
+    to = next((m[1] for t in rows if (m := re.search(r"^destination:?\s*(.+)", t.strip(), re.I))), None)
+    return (to.strip(), int(left[1]) * 60 + int(left[2])) if left and to else None
+
+
 def read_map(ocr, frame):
     frame = normalise(frame)
     scale = read_scale(ocr, frame)

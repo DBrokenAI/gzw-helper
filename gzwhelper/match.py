@@ -17,15 +17,25 @@ def split_name(text):
     return " ".join(words), ""
 
 
+def squash(text):
+    """A name without its gaps: screen text often comes as BAD BATCHV. 1, l and | read as i."""
+    return re.sub(r"[l1|!]", "i", re.sub(r"[^a-z0-9|!]", "", text.lower()))
+
+
 class TaskMatcher:
     def __init__(self, tasks):
         self.tasks = tasks
+        self.whole = defaultdict(list)
+        for tid, t in tasks.items():
+            self.whole[squash(t["name"])].append(tid)
         self.by_numeral = defaultdict(lambda: defaultdict(list))
         for tid, t in tasks.items():
             base, num = split_name(t["name"])
             self.by_numeral[num][base].append(tid)
 
     def find(self, text, faction=None, region=None):
+        if exact := self.whole.get(squash(text)):
+            return self._one(exact, faction, region)
         base, num = split_name(text)
         if num not in self.by_numeral:
             return None
@@ -36,7 +46,12 @@ class TaskMatcher:
         hits = process.extract(base, list(pool), scorer=fuzz.ratio, limit=2, score_cutoff=cutoff)
         if not hits or (len(hits) > 1 and hits[0][1] - hits[1][1] < 4):
             return None
-        ids = pool[hits[0][0]]
+        # A numeral stuck to the name: BAD BATCHV is not Bad Batch.
+        if not num and (tail := re.search(r"[ivxl1|!]+$", squash(text))) and not squash(hits[0][0]).endswith(tail[0]):
+            return None
+        return self._one(pool[hits[0][0]], faction, region)
+
+    def _one(self, ids, faction, region):
         if len(ids) > 1 and region:
             ids = [i for i in ids if self.tasks[i]["region"] == region] or ids
         if len(ids) > 1:      # same task name for each faction

@@ -7,6 +7,7 @@ from pathlib import Path
 
 class State:
     def __init__(self, path):
+        self._lists = {}                # what was read of each region's list while you scroll
         self.path, self.lock = Path(path), threading.RLock()
         self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
         if self.path.exists():
@@ -34,8 +35,40 @@ class State:
                     status = old.get("status", "seen")
                 if old.get("status") != status:
                     self.d["fixes"].pop(tid, None)   # the game moved on, so an old correction lapses
-                self.d["tasks"][tid] = {"status": status, "at": now}
+                self.d["tasks"][tid] = {**({"list": old["list"]} if "list" in old else {}), "status": status, "at": now}
             self._losses(before, found, now)
+
+    def see_groups(self, groups, region, now=None):
+        """The game says how many quests each region has. Once that many were read
+        while you scroll, any other quest remembered there is gone from your list.
+        region: {task: its region in the guide}. Returns the ones let go."""
+        now, gone = now or time.time(), []
+        with self.lock:
+            for name, n, ids in groups:
+                if name is None:                # heading out of view: they belong where they were last listed
+                    for t in ids:
+                        g = self._lists.get(self.d["tasks"].get(t, {}).get("list") or region.get(t))
+                        if g and now - g["at"] < 60:
+                            g["ids"].add(t)
+                            g["at"] = now
+                    continue
+                g = self._lists.get(name)
+                if not g or g["n"] != n or now - g["at"] > 60:
+                    g = self._lists[name] = {"n": n, "ids": set()}
+                g["ids"].update(ids)
+                g["at"] = now
+                for t in ids:
+                    self.d["tasks"].setdefault(t, {"status": "seen", "at": now})["list"] = name
+            for name, g in self._lists.items():
+                if g["at"] != now or len(g["ids"]) != g["n"]:
+                    continue
+                for t, v in list(self.d["tasks"].items()):
+                    if t not in g["ids"] and now - v["at"] > 60 and v["status"] in ("active", "available", "seen") and v.get("list", region.get(t)) == name:
+                        del self.d["tasks"][t]
+                        self.d["fixes"].pop(t, None)
+                        self.d["goals"].pop(t, None)
+                        gone.append(t)
+        return gone
 
     def _losses(self, before, found, now):
         """Which tasks failed while you were on them, and which came through it."""
@@ -96,6 +129,7 @@ class State:
             mine = self.d["places"]
             mine["lz"].update(p["lz"])
             mine["region"].update(p["region"])
+            mine["base"] = p.get("base") or mine.get("base")
             for n in p["lz"]:
                 mine["absent"].pop(n, None)
             for n in p["absent"]:
@@ -141,6 +175,11 @@ class State:
             del log[:-keep]
         return new
 
-    def see_position(self, pos, now=None):
+    def see_position(self, pos, now=None, flew=False):
+        now = now or time.time()
         with self.lock:
-            self.d["position"] = {"x": pos[0], "y": pos[1], "at": now or time.time()}
+            old = self.d["position"]
+            far = 97.5 * ((pos[0] - old["x"]) ** 2 + (pos[1] - old["y"]) ** 2) ** .5 if old else 0
+            if not flew and far > 800 and far > 8 * (now - old["at"]):
+                self.d["jumped"] = now              # nobody walks that fast: you died, or flew without a look at the map
+            self.d["position"] = {"x": pos[0], "y": pos[1], "at": now}
