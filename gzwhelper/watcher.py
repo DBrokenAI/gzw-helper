@@ -1,0 +1,242 @@
+"""Looks at the game window about once a second and updates the memory."""
+import threading
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from . import capture, hud, loot, mapread, readers, screens
+from .practice import Practice
+from .scan import Scan
+from .track import Tracker
+
+
+class Watcher(threading.Thread):
+    def __init__(self, guide, state, matcher, items, root):
+        super().__init__(daemon=True)
+        self.guide, self.state, self.matcher, self.items = guide, state, matcher, items
+        self.samples = Path(root) / "data" / "samples"
+        self.note, self.tab, self.last_read, self.error = "Starting", None, None, None
+        self.reads = {}
+        self.scan = Scan(Path(root) / "data" / "scans")
+        self.track, self.practice = Tracker(state.d.get("track")), Practice(Path(root) / "data" / "practice")
+        self._pins_at = self._heading_at = self._slow_at = 0.0
+        self._saved = 0.0
+        self._slow, self._views, self.cap = (0.0, None), [], None
+        self.finds = loot.Finds(state, loot.Prices(Path(root) / "data" / "prices.json"), items, guide["loot"] + guide["top_loot"])
+        self._shot, self._named, self._bag_at = None, (0.0, None), 0.0
+        self.fast = hud.FastCompass(Path(root) / "data" / "compass.npy")
+        self.regions = {t["region"] for t in guide["tasks"].values()}
+        self.stations = {l["name"].lower(): (d["id"], l["level"]) for d in guide["hideout"]["stations"] for l in d["levels"]}
+        self.parts = {v["name"].lower(): k for k, v in guide["items"].items() if v["cat"] in ("hideout", "tools")}
+        self.not_outposts = [z["name"] for z in guide["lz"]] + list(self.regions)
+        self.stop_flag = threading.Event()
+        self.ocr = self.compass = None
+        self._prev = self._done = self._scale = None
+        self._wait_until = 0.0
+
+    def run(self):
+        from .ocr import Ocr
+        self.ocr = Ocr(threads=2)
+        cap = None
+        threading.Thread(target=self.follow, daemon=True).start()
+        threading.Thread(target=self.items_seen, daemon=True).start()
+        while not self.stop_flag.wait(0.8):
+            try:
+                if cap is None or cap.closed:
+                    found = capture.find_game_window()
+                    if not found:
+                        self.note, self.tab = "Waiting for the game to start", None
+                        self.stop_flag.wait(3)
+                        continue
+                    cap = self.cap = capture.GameCapture(found[0], 90)
+                    continue
+                if not capture.user32.IsWindow(cap.hwnd):
+                    cap.stop()
+                    cap = self.cap = None
+                    continue
+                frame, _ = cap.latest()
+                if frame is not None:
+                    self.look(frame)
+                    if self.tab is None:
+                        self.find_compass(frame, time.time())
+                    if time.time() - self._saved > 10:
+                        self._saved, self.state.d["track"] = time.time(), self.track.saved()
+                        self.state.save()
+                self.error = None
+            except Exception as e:      # keep watching; show the problem in the window
+                self.error = f"{type(e).__name__}: {e}"
+                self.stop_flag.wait(3)
+        if cap:
+            cap.stop()
+
+    def look(self, frame, now=None):
+        now = now or time.time()
+        tab = screens.active_tab(frame)
+        self.tab = tab
+        if tab not in ("map", "tasks", "character", "hideout", "vendors"):
+            on = now - self._heading_at < 3
+            self.note = "Watching" if not on else "Following you by compass" if self.track.fixed else "Open your map once so the helper knows where you start"
+            self._prev = None
+            return False
+        # Read only once the picture has settled, and only if it changed.
+        small = cv2.resize(frame, (192, 108), interpolation=cv2.INTER_AREA).astype(np.int16)
+        settled = self._prev is not None and np.abs(small - self._prev).mean() < 1.0
+        self._prev = small
+        if tab == "map" and self._scale and self._done and np.abs(small - self._done[1]).mean() < 0.35:
+            self.fights(mapread.normalise(frame), now)      # a new circle is too small to count as a change
+        same = self._done is not None and self._done[0] == tab and np.abs(small - self._done[1]).mean() < 0.35
+        if not settled or same or now < self._wait_until:
+            return False
+        self.note = f"Reading {tab}"
+        t = time.time()
+        self.read(tab, mapread.normalise(frame), now)
+        self._done = (tab, small)
+        self._wait_until = now + max(1.5, 2 * (time.time() - t))
+        self.last_read = {"tab": tab, "at": now}
+        self.reads[tab] = now
+        self.note = f"Read your {'locker' if tab == 'character' else tab}"
+        self.state.save()
+        return True
+
+    def follow(self):
+        """Runs beside the menu reader, about ten times a second."""
+        seen = 0
+        while not self.stop_flag.wait(.03):
+            cap = self.cap
+            if cap is None or cap.closed:
+                self.stop_flag.wait(.5)
+                continue
+            try:
+                frame, at = cap.latest()
+                if frame is None or at == seen:
+                    continue
+                seen = at
+                if screens.active_tab(frame) is None:
+                    self.walk(mapread.normalise(frame), at)
+                else:
+                    self._views, self.track.go = [], 0
+            except Exception as e:
+                self.error = f"{type(e).__name__}: {e}"
+                self.stop_flag.wait(1)
+
+    def walk(self, frame, now):
+        """The normal game view: follow the compass and your steps."""
+        heading, view = self.fast.read(frame), hud.small(frame)
+        if heading is None and now - self._slow[0] < 1.5:
+            heading = self._slow[1]
+        if heading is not None:
+            self._heading_at = now
+        # Compare with the picture from about a fifth of a second ago.
+        old = next((v for v in reversed(self._views) if .17 <= now - v[0] < .6), None)
+        self._views = [v for v in self._views if now - v[0] < .6] + [(now, view)]
+        move = hud.motion(old[1], view, now - old[0]) if old else None
+        rate = move and round(move[1], 1)
+        self.track.step(now, heading, move)
+        self.scan.see(now, frame, view, heading, rate, self.track.guess())
+        if heading is None or loot.prompt_open(frame):
+            self._shot = (now, frame, heading is not None)
+        marks = hud.pins(frame, self.fast.row, heading, hud.STEP) if heading is not None else []
+        if marks:
+            self._pins_at = now
+        if old:
+            self.practice.keep(now, old[1], view, frame, dt=round(now - old[0], 3), heading=heading and round(heading, 1),
+                               rate=rate, move=move and [None if v is None else round(v, 2) for v in move], pins=marks)
+
+    def items_seen(self):
+        """Reads names off the screen on its own, so the dot never waits for it."""
+        from .ocr import Ocr
+        ocr = Ocr(threads=1)
+        while not self.stop_flag.wait(.12):
+            shot, self._shot = self._shot, None
+            if shot:
+                try:
+                    self.item_look(ocr, *shot)
+                except Exception as e:
+                    self.error = f"{type(e).__name__}: {e}"
+                    self.stop_flag.wait(1)
+
+    def item_look(self, ocr, now, frame, walking):
+        if walking:                                     # the game view, with a prompt open
+            y0, y1, x0, x1 = loot.PROMPT
+            crop = frame[y0:y0 + 40, x0:x1].min(axis=2) > 150            # the white name: read again only when it changes
+            old = self._named
+            if old[1] is not None and now - old[0] < 4 and (crop != old[1]).mean() < .004:
+                if self.finds.look and now - old[0] < 1:
+                    self.finds.look["at"] = now
+                    self._named = (now, old[1])
+                    return
+            got = loot.read_prompt(ocr, frame)
+            self._named = (now, crop)
+            if got:
+                spot = self.track.guess()
+                home = self.finds.seen(*got, spot, now)
+                if home and spot["off"] > 14:           # you stand at a container whose place is known
+                    self.track.hint(home["x"], home["y"], now)
+        elif now - self._bag_at > .6 and frame[:1440].mean() < 60 and loot.looting(ocr, frame):
+            self._bag_at = now
+            self.finds.search(loot.labels(ocr, frame, loot.INSIDE), loot.labels(ocr, frame, loot.CARRIED), self.track.guess(), now)
+        elif now - self._bag_at > .6:
+            self._bag_at = now
+
+    def find_compass(self, frame, now):
+        """Slow reading by text, only when the quick way finds nothing."""
+        if now - self._heading_at < 1 or now - self._slow_at < (1 if self._slow[0] > now - 4 else 5):
+            return
+        self._slow_at = now
+        self.compass = self.compass or hud.Compass(self.ocr)
+        got = self.compass.read(mapread.normalise(frame))
+        if got:
+            self._slow = (now, got[0])
+
+    def read(self, tab, frame, now):
+        st = self.state
+        if tab == "map":
+            r = mapread.read_map(self.ocr, frame)
+            self._scale = r["scale"]
+            if r["position"]:
+                st.see_position(r["position"], now)
+                self.practice.note(t=round(now, 2), fix=r["position"], guess=self.track.guess())
+                self.track.fix(*r["position"], now)
+                self.scan.fix(now, r["position"])
+                if now - self._pins_at < 600:
+                    self.practice.map(now, frame)
+            rows = readers.lines(self.ocr, frame, readers.MAP_TASKS)
+            st.see_tasks(readers.read_task_list(rows, self.matcher, st.d["faction"]), now)
+            rows = readers.lines(self.ocr, frame, readers.MAP_VIEW)
+            st.d["faction"] = st.d["faction"] or readers.read_faction(rows)
+            st.see_places(readers.read_places(rows, r["scale"], self.guide["lz"], self.regions))
+            st.see_outposts(readers.read_outposts(frame, rows, r["scale"], self.not_outposts), now)
+            self.fights(frame, now)
+        elif tab == "tasks":
+            who = self.matcher, st.d["faction"], self.regions
+            st.see_tasks(readers.read_tasks_tab(readers.lines(self.ocr, frame, readers.TASK_LIST), *who), now)
+            panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who)
+            if panel:
+                st.see_panel(panel, now)
+            self.sample(tab, frame)
+        elif tab == "character" and readers.locker_open(frame):
+            items, _ = readers.read_locker(self.ocr, frame, self.items)
+            if items:
+                st.see_locker(readers.scroll_spot(frame), items, now)
+        elif tab == "hideout":
+            card = readers.read_station(readers.lines(self.ocr, frame, readers.STATION), self.parts, self.stations)
+            if card:
+                st.see_station(card, now)
+            self.sample(tab, frame)
+        elif tab == "vendors":
+            self.sample(tab, frame)
+
+    def fights(self, frame, now):
+        zones = mapread.find_zones(frame, self._scale) if self._scale else []
+        if zones and self.state.see_fights(zones, now):
+            self.sample("conflict", frame)
+            self.state.save()
+
+    def sample(self, tab, frame, keep=6):
+        """Keep a few pictures of screens still being tuned, on this PC only."""
+        self.samples.mkdir(parents=True, exist_ok=True)
+        n = len(list(self.samples.glob(f"{tab}_*.png")))
+        if n < keep:
+            cv2.imwrite(str(self.samples / f"{tab}_{n + 1}.png"), frame)

@@ -1,0 +1,42 @@
+# Gray Zone helper
+
+Watches the Gray Zone Warfare window and shows where to go next on the second monitor.
+It only looks at the picture on screen. It never reads the game's memory or files, sends input or draws over the game.
+
+## On another computer
+
+Windows 10 or 11, with the game set to English and a 16:9 screen.
+
+1. Install Git, Python 3.12 and Node.js: `winget install Git.Git Python.Python.3.12 OpenJS.NodeJS.LTS`, then open a new window
+2. `git clone <this repository's address>` and sign in to GitHub when asked
+3. Double-click `setup.cmd` in the folder. It downloads the map, quests, loot and prices by itself and puts a shortcut on the desktop
+
+It starts empty and learns that player's progress from their own screen. To take progress along, copy `data/state.json` over.
+For updates: `git pull`, then `setup.cmd` again.
+
+## How it works
+
+- Start: the "Gray Zone helper" desktop shortcut (or `.venv\Scripts\pythonw.exe -m gzwhelper.app`)
+- After a game patch: `.venv\Scripts\python.exe -m gzwhelper.build_data` refreshes the task and loot data
+- Quest details: fetched once from Zone Intel for the quests you are on, then kept in `data/quests`
+- PvP: `gzwhelper/pvp.py` holds player reports; red circles read from your own map are remembered in `data/state.json`
+- Trips: quests you are on plus ones you could accept, up to two more stops nearby, scored on quests, hideout parts, loot, distance and PvP risk (`planner.py`)
+- Map: "This trip" shows only the numbered stops of one trip; "Whole map" and the other tabs show every layer. Every marker stands on a real spot, never an average
+- Following you: `hud.py` reads the compass and which way the scene moves (`motion`: turning is taken out, so running sideways or diagonally counts right), `track.py` turns that into an estimated position with a walking and a running speed, and each look at your map corrects it and your pace
+- Live dot: a second thread reads the compass and steps about ten times a second (`FastCompass` matches `data/compass.npy`, a picture of the whole compass ring built from the game; if a patch changes the compass it falls back to slow text reading), the page asks `/me` just as often and glides between answers
+- Trips that move on: standing at a stop for 20 seconds ticks it off (forgotten after 4 hours); already near the stops means no flight
+- Outposts before big trips: `planner._back` suggests taking one when a respawn there saves more walking than it costs, never halfway through a trip, never one that was just captured
+- Flying out: every trip ends at a landing zone (`out`), which counts in the stop order and is not beside a known enemy outpost if there is another; after the last stop the way out stays first (`leave`) until you are gone
+- Loot log: `loot.py` reads the "Take / Loot" prompt and the looting screen, notes what was found where in `data/state.json` (`finds`) and ranks your own spots; a container whose place is known also steadies the dot
+- Keep or sell: shown on the page while you look at an item. Prices come from gzwitems.com, `tools/get_prices.py` refreshes them after a patch
+- 3D is put aside: `SHOW_3D = True` in `app.py` brings back the Scan button and the 3D boxes
+- Scan: `scan.py` records a walk in colour to `data/scans` (3 GB at most, only while switched on) so a place can be rebuilt in 3D; `towns.py` and `town.js` show the 3D view once a place is marked `ready` in `data/sites.json`
+- 3D buildings: `tools/sfm/Scripts/python.exe tools/build_place.py data/scans/<scan> --id <id> --name "<name>"` turns one walk into a building in `data/places`; it then shows as a blue 3D box on the map. It uses [pycolmap](https://github.com/colmap/colmap) (where you stood), [Brush](https://github.com/ArthurBrussee/brush) v0.3.0 (photos to 3D, runs on AMD cards, `tools/brush`) and [GaussianSplats3D](https://github.com/mkkellogg/GaussianSplats3D) (the viewer, `gzwhelper/lib/splats.js`). Open the in-game map once or twice during a walk so the building can be placed; otherwise give `--pin`
+- Live testing page: `/live`, fed by `python -m gzwhelper.live`
+- Practice pictures: small game views in `data/practice` (300 MB at most, switch on the Trip tab), only for tuning the tracker; delete the folder's pictures once it is tuned
+- Outposts: names, owner (triangle colour) and lock timer are learned from your own map as you view it
+- Hideout: `hideout.py` picks the stations with the fewest missing parts that meet your hideout quest; part counts come from the station cards you open
+- Locked chests: containers within 6 m of a locked door, so likely but not confirmed
+- Tests: `.venv\Scripts\python.exe -m pytest -q`
+
+`data/` holds your progress, game pictures and the guide data. Do not publish it: the guide's sources do not allow that.

@@ -1,0 +1,10 @@
+data/
+.venv/
+node_modules/
+tools/brush/
+tools/sfm/
+target/
+__pycache__/
+.pytest_cache/
+*.log
+*.lnk

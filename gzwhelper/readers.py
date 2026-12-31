@@ -1,0 +1,284 @@
+"""Reads task lists and the locker from a picture of the open menu."""
+import re
+
+import cv2
+import numpy as np
+
+from .match import FACTION_TEXT
+from .mapread import normalise
+
+MAP_TASKS = (175, 660, 80, 415)
+TASKS_AREA = (150, 1405, 35, 2525)
+LOCKER = (245, 1404, 1738, 2488)
+STATUS = [("in progress", "active"), ("ready to", "active"), ("completed", "done"), ("complete", "done"),
+          ("finished", "done"), ("available", "available"), ("locked", "locked"), ("failed", "failed"), ("done", "done")]
+
+
+def lines(ocr, frame, area, scale=1.0):
+    y0, y1, x0, x1 = area
+    img = frame[y0:y1, x0:x1]
+    if scale != 1.0:
+        img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    out = []
+    for text, box, score in ocr(img):
+        b = np.asarray(box) / scale
+        out.append({"t": text.strip(), "s": score, "x": float(b[:, 0].min() + x0), "x2": float(b[:, 0].max() + x0),
+                    "y": float(b[:, 1].min() + y0), "y2": float(b[:, 1].max() + y0)})
+    return out
+
+
+def status_of(text):
+    low = re.sub(r"\s+", " ", text.lower())
+    if "no task" in low or "available tasks" in low:
+        return None
+    # "INPROGRESS" is a common way for the gap to be lost.
+    low = low.replace("inprogress", "in progress")
+    return next((v for k, v in STATUS if low.startswith(k)), None)
+
+
+def read_task_list(rows, matcher, faction=None):
+    """Task names paired with the status word printed just under (or beside) them."""
+    found = {}
+    marks = [(r, status_of(r["t"])) for r in rows]
+    marks = [(r, s) for r, s in marks if s]
+    for r in rows:
+        if r["s"] < 0.75 or status_of(r["t"]):
+            continue
+        tid = matcher.find(r["t"], faction)
+        if not tid:
+            continue
+        near = []
+        for m, s in marks:
+            below = -4 <= m["y"] - r["y2"] <= 26 and abs(m["x"] - r["x"]) < 40
+            beside = abs((m["y"] + m["y2"]) - (r["y"] + r["y2"])) < 16 and 0 < m["x"] - r["x2"] < 420
+            if below or beside:
+                near.append((0 if below else 1, m["y"] - r["y2"], s))
+        status = min(near)[2] if near else "seen"
+        if found.get(tid) in (None, "seen"):
+            found[tid] = status
+    return found
+
+
+TASK_LIST = (150, 1405, 35, 830)
+TASK_PANEL = (150, 640, 1760, 2520)
+STATION = (180, 900, 1970, 2520)
+
+
+def read_tasks_tab(rows, matcher, faction=None, regions=()):
+    """The Tasks screen's list. Each row is 100 px high, with the name upper
+    left and the status on the right, about 14 px lower."""
+    known = {_plain(r): r for r in regions if r}
+    marks = [(r, status_of(r["t"])) for r in rows if r["x"] > 600]
+    region, found = None, {}
+    for r in sorted(rows, key=lambda r: r["y"]):
+        head = re.match(r"(.+?)\s*Region\s*\(\d+\)?", r["t"])
+        if head:
+            region = known.get(_plain(head[1]))
+            continue
+        if r["s"] < 0.75 or not 140 < r["x"] < 215 or r["x2"] > 640:
+            continue
+        tid = matcher.find(r["t"], faction, region)
+        if tid:
+            mid = (r["y"] + r["y2"]) / 2
+            near = [s for m, s in marks if s and -10 < (m["y"] + m["y2"]) / 2 - mid < 35]
+            found[tid] = near[0] if near else found.get(tid, "seen")      # a row cut off at the edge has no status
+    return found
+
+
+def read_task_panel(rows, matcher, faction=None, regions=()):
+    """The quest you have open: its status and each goal with its count.
+    A goal cut off at the bottom keeps its count under an empty name."""
+    rows = sorted(rows, key=lambda r: r["y"])
+    known = {_plain(r): r for r in regions if r}
+    region = next((known[_plain(r["t"])] for r in rows if 235 < r["y"] < 275 and _plain(r["t"]) in known), None)
+    title = next((r for r in rows if 165 < r["y"] < 205 and r["x"] > 1830), None)
+    tid = matcher.find(title["t"], faction, region) if title else None
+    start = next((r["y"] for r in rows if r["t"].lower().startswith("objectives")), None)
+    if not tid or start is None:
+        return None
+    status = next((status_of(r["t"].split("-", 1)[1].strip()) for r in rows if 200 < r["y"] < 230 and "-" in r["t"]), None)
+    goals = []
+    for r in rows:
+        m = re.fullmatch(r"(\d+)\s*/\s*(\d+)", r["t"])
+        if m and r["y"] > start and r["x"] > 2350:
+            mid = (r["y"] + r["y2"]) / 2
+            name = next((n["t"] for n in rows if n["x"] < 2300 and abs((n["y"] + n["y2"]) / 2 - mid) < 16), "")
+            goals.append([name, int(m[1]), int(m[2])])
+    return {"task": tid, "status": status, "goals": goals}
+
+
+def read_station(rows, items, stations):
+    """The upgrade card on the Hideout screen: which station and level, and
+    exactly how many of each part you have and need."""
+    from rapidfuzz import fuzz, process
+    title = next((r["t"] for r in rows if 195 < r["y"] < 215 and r["x"] < 2300 and len(r["t"]) > 2), None)
+    hit = title and process.extractOne(title.lower(), list(stations), scorer=fuzz.ratio, score_cutoff=85)
+    if not hit:
+        return None
+    parts, seen = {}, 0
+    for r in rows:
+        m = re.fullmatch(r"(\d+)\s*/\s*(\d+)", r["t"])
+        if not m:
+            continue
+        seen += 1
+        left = STATION[2] + 20 + 125.3 * int((r["x"] - STATION[2] - 20) // 125.3)      # tiles are 125 px wide
+        words = [w for w in rows if left - 8 < w["x"] < left + 60 and 60 < r["y"] - w["y"] < 125]
+        name = " ".join(w["t"] for w in sorted(words, key=lambda w: w["y"])).lower()
+        part = name and process.extractOne(name, list(items), scorer=fuzz.ratio, score_cutoff=85)
+        if part:
+            parts[items[part[0]]] = [int(m[1]), int(m[2])]
+    return {"station": stations[hit[0]][0], "level": stations[hit[0]][1], "parts": parts, "complete": len(parts) == seen}
+
+
+def _owner(frame, x, y):
+    """Colour of the outpost triangle above its name: yours, enemy or neutral."""
+    y0, x0 = int(y - 36), int(x - 17)
+    if y0 < 0 or x0 < 0:
+        return None
+    hsv = cv2.cvtColor(frame[y0:int(y - 3), x0:x0 + 34], cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    masks = {"enemy": ((h < 8) | (h > 172)) & (s > 150) & (v > 140), "yours": (h > 98) & (h < 118) & (s > 130) & (v > 170),
+             "neutral": (s < 30) & (v > 140) & (v < 215)}
+    best = max(masks, key=lambda k: masks[k].sum())
+    ys, xs = np.nonzero(masks[best])
+    if len(ys) < 40:
+        return None
+    return best, float(xs.mean() + x0), float(ys.mean() + y0)
+
+
+def read_outposts(frame, rows, scale, taken):
+    """Combat outposts drawn on your map: {name: [x, y, owner, seconds locked]}."""
+    if not scale:
+        return {}
+    skip, out = {_plain(t) for t in taken if t} | {"camp"}, {}
+    for r in rows:
+        if r["s"] < 0.9 or r["x"] < MAP_VIEW[2] + 12 or not re.fullmatch(r"[A-Z]{4,}(?: [A-Z]+)?", r["t"]) or _plain(r["t"]) in skip or r["t"].startswith("BASE"):     # "BASE CAMP", often cut short
+            continue
+        mid = (r["x"] + r["x2"]) / 2
+        hit = _owner(frame, mid, r["y"])
+        if not hit:
+            continue
+        clock = next((c["t"] for c in rows if re.fullmatch(r"\d{1,2}:\d\d", c["t"]) and abs((c["x"] + c["x2"]) / 2 - mid) < 30
+                      and 0 < c["y"] - r["y"] < 40), None)
+        left = int(clock.split(":")[0]) * 60 + int(clock.split(":")[1]) if clock else 0
+        out[r["t"].title()] = [round(scale["ax"] * hit[1] + scale["bx"], 1), round(scale["ay"] * hit[2] + scale["by"], 1), hit[0], left]
+    return out
+
+
+MAP_VIEW = (160, 1372, 420, 2518)
+
+
+def _plain(text):
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def read_places(rows, scale, guide_lz, regions):
+    """Landing zones and towns as your own map shows them, plus which guide
+    landing zones should be in view but are not there."""
+    if not scale or 1 / scale["ax"] < 25:      # zoomed out, the map hides them
+        return {"lz": {}, "region": {}, "absent": []}
+    to_x = lambda px: scale["ax"] * px + scale["bx"]
+    to_y = lambda py: scale["ay"] * py + scale["by"]
+    lz_names, region_names = {_plain(z["name"]): z for z in guide_lz}, {_plain(r): r for r in regions if r}
+    lz, region = {}, {}
+    for r in rows:
+        key, mid = _plain(r["t"]), (r["x"] + r["x2"]) / 2
+        if key in lz_names:       # the yellow marker sits just above its name
+            z = lz_names[key]
+            x, y = to_x(mid), to_y((r["y"] + r["y2"]) / 2 - 24)
+            if abs(x - z["x"]) < 1.5 and abs(y - z["y"]) < 1.5:
+                lz[z["name"]] = [round(x, 1), round(y, 1)]
+        elif key in region_names and (r["t"] != r["t"].upper() or key == "ybl1"):
+            region[region_names[key]] = [round(to_x(mid), 1), round(to_y((r["y"] + r["y2"]) / 2), 1)]
+    y0, y1, x0, x1 = MAP_VIEW
+    m = 90      # stay clear of the edges, where names are cut off
+    absent = [z["name"] for z in guide_lz if z["name"] not in lz
+              and x0 + m < (z["x"] - scale["bx"]) / scale["ax"] < x1 - m
+              and y0 + m < (z["y"] - scale["by"]) / scale["ay"] < y1 - m]
+    return {"lz": lz, "region": region, "absent": absent if len(lz) >= 3 else []}
+
+
+def read_faction(rows):
+    for r in rows:
+        low = r["t"].lower()
+        for text, code in FACTION_TEXT.items():
+            if text in low:
+                return code
+    return None
+
+
+def locker_open(frame):
+    """The locker shows with no filter only when its first side button is lit."""
+    return float(frame[165:195, 1668:1676].mean()) > 55
+
+
+def scroll_spot(frame):
+    """Rough scroll position of the locker, so each part is remembered once."""
+    bar = frame[250:1400, 2488:2498].min(axis=2).max(axis=1) > 180
+    ys = np.flatnonzero(bar)
+    return int(ys[0] // 25) if len(ys) > 30 else 0
+
+
+CELL, LEFT_EDGE = 74.7, 1740.0
+
+
+def tile_finder(frame, labels):
+    """Returns a function giving the top-left cell of the tile at a point.
+
+    The locker is a grid of square cells with a thin line around each item, so
+    walking left and up until a line is met finds the item a number belongs to.
+    """
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    offs = [(l["y"] - 254) % CELL for l in labels] or [0.0]
+    # Scrolling shifts the rows; names sit at a fixed height in their cell.
+    ang = np.angle(np.mean(np.exp(2j * np.pi * np.array(offs) / CELL))) / (2 * np.pi) * CELL
+    top = 250 + ang
+
+    def line(strip):       # strip: 15 pixels across a possible border
+        # Neighbouring tiles each draw a one-pixel edge, four pixels apart.
+        v = np.median(strip, axis=1)
+        return any(min(v[i], v[i - 4]) - max(v[i - 2], v[i + 2]) > 12 for i in range(5, 11))
+
+    def cell(x, y):
+        c, r = int((x - LEFT_EDGE) // CELL), int((y - top) // CELL)
+        while c > 0:
+            ex, y0 = int(round(LEFT_EDGE + c * CELL)), int(top + r * CELL)
+            if line(gray[max(y0 + 6, 0):y0 + 68, ex - 7:ex + 8].T):
+                break
+            c -= 1
+        while r > 0:
+            ey, x0 = int(round(top + r * CELL)), int(LEFT_EDGE + c * CELL)
+            if line(gray[max(ey - 7, 0):ey + 8, x0 + 6:x0 + 68]):
+                break
+            r -= 1
+        return c, r
+
+    return cell
+
+
+def read_locker(ocr, frame, matcher):
+    """{item id: how many are in view} plus the labels we could not identify."""
+    rows = lines(ocr, frame, LOCKER, 1.0)
+    labels, counts = [], []
+    for r in rows:
+        t = r["t"].replace(" ", "")
+        if re.fullmatch(r"\d{1,3}(/\d{1,3})?", t):
+            counts.append((r, t))
+        elif r["s"] > 0.7 and re.search(r"[A-Za-z]{2}", t) and r["y2"] - r["y"] > 11:
+            labels.append(r)
+    got = {}
+    cell = tile_finder(frame, labels)
+    by_tile = {cell(l["x"] + 12, (l["y"] + l["y2"]) / 2): l for l in sorted(labels, key=lambda l: -l["y"])}
+    for c, t in counts:
+        l = by_tile.get(cell(c["x2"] - 6, (c["y"] + c["y2"]) / 2))
+        if l:
+            # "32/150" is one bottle part full, not 32 bottles.
+            got[id(l)] = 1 if "/" in t else max(int(t), 1)
+    items, unknown = {}, []
+    for l in labels:
+        iid = matcher.find(l["t"])
+        if iid:
+            items[iid] = items.get(iid, 0) + got.get(id(l), 1)
+        else:
+            unknown.append(l["t"])
+    return items, unknown

@@ -1,0 +1,364 @@
+"""Decides where to go next and what matters there. No screen reading in here."""
+from collections import defaultdict
+from itertools import permutations
+from math import hypot
+from statistics import median
+
+import numpy as np
+
+from .hideout import cheapest
+from .pvp import REPORTED
+
+NEAR = 5.0          # cells: goals this close together count as one stop
+LOOT_NEAR = 4.0
+BACK = 5.0          # an outpost this close is a good place to come back to
+DETOUR = 8.0        # how much further you may walk to take one, half that when already on foot
+BIG = 8.0           # cells of walking that make a trip worth securing one first
+WAYS = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"]
+
+
+def dist(a, b):
+    return hypot(a["x"] - b["x"], a["y"] - b["y"])
+
+
+def way(a, b):
+    from math import atan2, pi
+    return WAYS[round(atan2(b["y"] - a["y"], b["x"] - a["x"]) / (pi / 4)) % 8]
+
+
+def shortest(start, points, exits=()):
+    """Points in the order that makes the shortest walk from `start`, counting
+    the walk out to the nearest of `exits` if there are any."""
+    out = {id(p): min((dist(p, z) for z in exits), default=0) for p in points}
+
+    def length(order):
+        return dist(start, order[0]) + sum(dist(a, b) for a, b in zip(order, order[1:])) + out[id(order[-1])]
+    if len(points) <= 6:
+        best = list(min(permutations(points), key=length))
+        return best, length(best)
+    left, best = list(points), []
+    while left:
+        best.append(min(left, key=lambda p: dist(best[-1] if best else start, p)))
+        left.remove(best[-1])
+    better = True
+    while better:           # undo crossings
+        better = False
+        for i in range(len(best) - 1):
+            for j in range(i + 2, len(best) + 1):
+                new = best[:i] + best[i:j][::-1] + best[j:]
+                if length(new) < length(best) - 1e-9:
+                    best, better = new, True
+    return best, length(best)
+
+
+class Planner:
+    def __init__(self, guide):
+        self.g = guide
+        pts = defaultdict(list)
+        for t in guide["tasks"].values():
+            for s in t["spots"]:
+                pts[t["region"]].append(s)
+        self.centre = {r: {"x": median(p["x"] for p in v), "y": median(p["y"] for p in v)} for r, v in pts.items()}
+        self.centre.update(guide.get("regions", {}))
+        self._found, self._builds = {}, {}
+        self._spots = np.array([[p["x"], p["y"]] for p in guide["loot"]]) if guide["loot"] else np.zeros((0, 2))
+        self.lz = [dict(z, state="unknown") for z in guide["lz"]]
+        self.key_names = sorted(((k["name"].lower(), kid) for kid, k in guide["keys"].items()), key=lambda x: -len(x[0]))
+
+    def learn(self, places):
+        """Landing zones you have unlocked show on your map. One that should have
+        been in view twice but wasn't, and was never seen, is still locked."""
+        for r, (x, y) in places["region"].items():
+            self.centre[r] = {"x": x, "y": y}      # where the game itself puts the name
+        for z in self.lz:
+            z["state"] = "open" if z["name"] in places["lz"] else \
+                "locked" if places["absent"].get(z["name"], 0) >= 2 else "unknown"
+
+    def containers(self, tables, start, n=3):
+        """The best few spots to search: many containers that can hold the item,
+        close together and close to `start`. The shares only rank them; the game
+        does not publish real chances."""
+        b = self.g["boxes"]
+        share = {i: tables[s] for i, s in enumerate(b["tables"]) if s in tables}
+        key = (tuple(sorted(tables)), round(start["x"]), round(start["y"]), n)
+        if key not in self._found:
+            left, out = [r for r in b["rows"] if r[3] in share], []
+            while left and len(out) < n:
+                xy, w = np.array([r[:2] for r in left]), np.array([share[r[3]] + .01 for r in left])
+                near = ((xy[:, None] - xy[None]) ** 2).sum(-1) <= 1
+                i = int(((near @ w) / (1 + np.hypot(xy[:, 0] - start["x"], xy[:, 1] - start["y"]) / 8)).argmax())
+                group = [r for r, k in zip(left, near[i]) if k]
+                names = {}
+                for r in group:
+                    names[r[2]] = names.get(r[2], 0) + 1
+                mx, my = np.mean([r[0] for r in group]), np.mean([r[1] for r in group])
+                mid = min(group, key=lambda r: hypot(r[0] - mx, r[1] - my))     # stand the marker on a real container
+                out.append({"x": mid[0], "y": mid[1],
+                            "boxes": sorted(names.items(), key=lambda k: -k[1]), "pts": [r[:3] for r in group]})
+                left = [r for r, k in zip(left, near[i]) if not k]
+            self._found[key] = out
+        return self._found[key]
+
+    def hunts(self, tid, extra):
+        """Where to look for what a quest wants handed in."""
+        t = self.g["tasks"][tid]
+        start = self.centre.get(t["region"])
+        out = []
+        for h, i in zip(t.get("hand") or [], extra["items"]):
+            if start and i["tables"]:
+                for c in self.containers(i["tables"], start):
+                    out.append(dict(c, item=h["name"], pic=h["pic"], text=f"Search for {h['name']}: " + ", ".join(
+                        f"{k} \u00d7{v}" if v > 1 else k for k, v in c["boxes"][:4])))
+            elif start and any("drugs" in w for w in i["loose"]):
+                labs = [a for a in self.g["areas"] if a["name"] == "Drug Lab"]
+                out += [{"x": a["x"], "y": a["y"], "item": h["name"], "pic": h["pic"], "boxes": [],
+                         "text": f"Search the drug lab for {h['name']}. It lies loose on tables and shelves"}
+                        for a in sorted(labs, key=lambda a: dist(a, start))[:3]]
+        return out
+
+    def where(self, iid):
+        """Every place an item is reported or can spawn, for showing on the map."""
+        seen, out = set(), []
+        for p in self.g["item_spots"]:
+            if p["item"] == iid:
+                out.append({"x": p["x"] + .5, "y": p["y"] + .5, "what": p["area"] or "Reported here", "sure": True})
+        for p in self.g["loot"]:
+            k = (round(p["x"], 1), round(p["y"], 1), p["box"])
+            if iid in p["items"] and k not in seen:
+                seen.add(k)
+                out.append({"x": p["x"], "y": p["y"], "what": p["box"], "sure": False})
+        return out
+
+    def find_item(self, iid, near=None, limit=3):
+        """Places an item is reported or can drop, likeliest kind first."""
+        out = [{"x": p["x"], "y": p["y"], "what": "reported here", "rank": 0} for p in self.g["item_spots"] if p["item"] == iid]
+        out += [{"x": p["x"], "y": p["y"], "what": p["box"], "rank": 1} for p in self.g["loot"] if iid in p["items"]]
+        if near:
+            out.sort(key=lambda p: (p["rank"], dist(near, p)))
+        picked = []
+        for p in out:
+            if all(dist(p, q) > 2 for q in picked):
+                picked.append(p)
+            if len(picked) == limit:
+                break
+        return picked
+
+    def shopping(self, active, have, details={}, goals={}, built={}):
+        """What to build for the hideout quests you are on, cheapest way first,
+        with your parts shared out so none is counted twice."""
+        out, stock, h = [], dict(have), self.g.get("hideout") or {"stations": [], "capabilities": {}}
+        code = {v: k for k, v in h["capabilities"].items()}
+        built = dict(built)
+        for tid in active:
+            t = self.g["tasks"][tid]
+            caps = (details.get(tid) or {}).get("caps") or []
+            text = " ".join(t["goals"] + [t["summary"]]).lower()
+            room = next((s["room"] for s in h["stations"] if s["room"].lower().split()[-1] in text), None)
+            if t["region"] != "Hideout" or not room or not caps:
+                continue
+            read = goals.get(tid) or []
+            need = {code[c]: 1 for c in caps if c in code}
+            for i, (name, _, n) in enumerate(read):       # a goal cut off at the bottom is known by its place in the list
+                name = name if name in code else caps[i] if i < len(caps) else None
+                if name in code:
+                    need[code[name]] = n
+            key = (tid, tuple(sorted(need.items())), tuple(sorted(stock.items())), tuple(sorted(built.items())))
+            if key not in self._builds:
+                self._builds[key] = cheapest(h["stations"], room, need, built, stock)
+            for s, l in self._builds[key] or []:
+                parts = []
+                for i, n in l["cost"]:
+                    got = min(stock.get(i, 0), n)
+                    stock[i] = stock.get(i, 0) - got
+                    parts.append({"id": i, "name": self.g["items"][i]["name"], "need": n, "have": got})
+                built[s["id"]] = l["level"]
+                gives = ", ".join(f"{h['capabilities'].get(k, k)} +{n}" for k, n in l["gives"].items())
+                out.append({"station": l["name"], "slot": s["slot"], "room": s["room"], "level": l["level"], "gives": gives, "task": tid,
+                            "read": len(read) >= len(caps), "parts": parts, "missing": sum(p["need"] - p["have"] for p in parts)})
+        return out
+
+    def _goals(self, tid, extra, pos):
+        t = self.g["tasks"][tid]
+        spots = t["spots"] or (extra or {}).get("spots")
+        if spots:
+            return [dict(s, task=tid, kind="goal") for s in spots]
+        hunts = [dict(h, task=tid, kind="hunt", exact=False) for h in self.hunts(tid, extra)] if extra else []
+        if not hunts:
+            for iid in t["items"]:
+                if self.g["items"][iid]["cat"] != "keys":
+                    start = self.centre.get(t["region"]) or pos
+                    hunts += [dict(p, text=f"Look for {self.g['items'][iid]['name']} ({p['what']})", task=tid, kind="hunt", exact=False)
+                              for p in self.find_item(iid, start, 2)]
+        c = self.centre.get(t["region"])
+        if hunts or not c or t["region"] == "Hideout":
+            return hunts
+        return [{"x": c["x"], "y": c["y"], "text": (t["goals"] or [t["summary"]])[0], "task": tid, "kind": "area", "exact": False}]
+
+    def plan(self, tasks, position, have, details={}, goals={}, built={}, fights=(), outposts={}, been=(), now=0):
+        """tasks: {id: status}. Returns trips, best first. A trip covers quests you
+        are on and ones you could accept, and goes on to others close by."""
+        known = [t for t in tasks if t in self.g["tasks"]]
+        active = [t for t in known if tasks[t] == "active"]
+        waiting = [t for t in known if tasks[t] == "available"]
+        pos = position or None
+        shop = self.shopping(active, have, details, goals, built)
+        short = {p["id"] for u in shop for p in u["parts"] if p["have"] < p["need"]}
+        everything, placeless = [], []
+        for tid in active + waiting:
+            found = self._goals(tid, details.get(tid), pos)
+            everything += found
+            if not found and tid in active:
+                placeless.append(tid)
+
+        # Group goals that sit close together, so one trip covers several.
+        left, stops = list(everything), []
+        while left:
+            seed = max(left, key=lambda g: sum(3 if o in active else 1 for o in {o["task"] for o in left if dist(g, o) <= NEAR}))
+            group = [g for g in left if dist(seed, g) <= NEAR]
+            left = [g for g in left if g not in group]
+            stops.append(self._stop(group, set(active), pos, short, fights, outposts))
+
+        # An item can be found in any one of its places; marked goals each need a visit.
+        cover = lambda s: {g["task"] if g["kind"] != "goal" else (g["task"], g["x"], g["y"]) for g in s["goals"]}
+        done, trips = set(), []
+
+        def worth(s):
+            new = {c if isinstance(c, str) else c[0] for c in cover(s) - done}
+            mine = len(new & set(active))
+            return (25 if mine else 0) + 10 * mine + 4 * min(len(new) - mine, 5) + (3 if s["kind"] == "goal" else 0) \
+                + min(len(s["parts"]), 4) + min(sum(l["n"] for l in s["loot"]), 6) * .5 \
+                - s["risk"] - (dist(pos, s) * .25 if pos else 0)
+
+        while stops and len(trips) < 8:
+            stops = [s for s in stops if cover(s) - done]
+            if not stops:
+                break
+            best = max(stops, key=worth)
+            best["score"], best["then"] = worth(best), []
+            stops.remove(best)
+            done |= cover(best)
+            here = best
+            while len(best["then"]) < 2:        # carry on to the nearest stop within about 1.2 km
+                near = [s for s in stops if cover(s) - done and dist(here, s) <= 12]
+                if not near:
+                    break
+                nxt = min(near, key=lambda s: dist(here, s))
+                stops.remove(nxt)
+                done |= cover(nxt)
+                best["then"].append(dict(nxt, cells=round(dist(here, nxt), 1), way=way(here, nxt)))
+                here = nxt
+            self._route(best, pos, been, outposts, now)
+            trips.append(best)
+        trips.sort(key=lambda t: t["over"])          # every stop visited: the next trip moves up
+        # Still standing where the last trip ended: every flight starts with walking to a landing zone.
+        done = [t for t in trips if t["over"] and pos and min(dist(pos, p) for p in t["route"]) <= 10]
+        for t in trips:
+            t["leave"] = done[0]["out"] if done and not t["over"] and not t["walk"] else None
+        return {"stops": trips, "placeless": placeless, "shopping": shop}
+
+    def _route(self, trip, pos=None, been=(), outposts={}, now=0):
+        """The walk itself. Every point is one of the trip's own markers, never a
+        spot in between, and the landing zone is the one that makes it shortest."""
+        points = []
+        for g in sorted((g for s in [trip, *trip["then"]] for g in s["goals"]), key=lambda g: not g.get("exact", True)):
+            p = next((p for p in points if dist(p, g) < .8), None)
+            if not p:
+                points.append(p := {"x": g["x"], "y": g["y"], "rough": not g.get("exact", True) and g["kind"] != "hunt", "tasks": []})
+            if g["task"] not in p["tasks"]:
+                p["tasks"].append(g["task"])
+        usable = [z for z in self.lz if z["state"] == "open"] or self.lz
+        for p in points:
+            p["been"] = f"{p['x']:.2f},{p['y']:.2f}" in been
+        past, points = [p for p in points if p["been"]], [p for p in points if not p["been"]]
+        trip["over"] = not points
+        points = points or past
+        close = [z for z in usable if min(dist(z, p) for p in points) <= 12] or [min(usable, key=lambda z: min(dist(z, p) for p in points))]
+        starts = [pos] if pos and min(dist(pos, p) for p in points) <= 8 else close
+        trip["back"] = back = self._back(points, outposts, now, None if past else starts, DETOUR / 2 if starts == [pos] else DETOUR)
+        first = back if back and back["take"] else None          # secure it, then start the walk from there
+        # Out by a landing zone that is not on an enemy outpost's doorstep, if there is one.
+        foes = [o for n, o in outposts.items() if o["owner"] == "enemy" and not (first and n == first["name"])]
+        exits = [z for z in usable if all(dist(z, o) > 2.5 for o in foes)] or usable
+        near = sorted(usable, key=lambda z: dist(z, first) if first else min(dist(z, p) for p in points))[:5]
+        way_in = lambda z: (dist(z, first), shortest(first, points, exits)) if first else (0, shortest(z, points, exits))
+        lz, (_, (order, _)) = min(((z, way_in(z)) for z in near), key=lambda c: c[1][0] + c[1][1][1])
+        trip["walk"] = bool(pos) and min(dist(pos, p) for p in points + ([first] if first else [])) <= 8        # close enough already: no flight
+        if trip["walk"]:
+            order = shortest(first or pos, points, exits)[0]
+        here = pos if trip["walk"] else lz
+        if first:
+            first.update(cells=round(dist(here, first), 1), way=way(here, first))
+            here = first
+        for p in order:
+            p["cells"], p["way"] = round(dist(here, p), 1), way(here, p)
+            here = p
+        # Flying out again is part of the trip: the loot only counts once it is home.
+        last = pos if trip["over"] and pos else order[-1]
+        leave = min(exits, key=lambda z: dist(last, z))
+        trip["out"] = dict(leave, cells=round(dist(last, leave), 1), way=way(last, leave))
+        trip["route"], trip["lz"] = order + ([] if trip["over"] else past), dict(lz, cells=order[0]["cells"], way=order[0]["way"])
+        if trip["unlock"] and dist(order[0], trip["unlock"]) + 1 >= order[0]["cells"]:
+            trip["unlock"] = None
+
+    def _back(self, points, outposts, now, starts, detour):
+        """Where you come back to if you die on this trip. An outpost you hold is a
+        respawn point with your locker and vendors, so on a big or risky trip a
+        closer one is worth taking first, unless it was only just captured
+        (nobody can retake it for half an hour). Never halfway through a trip
+        (starts is None) and never a long way round."""
+        far = lambda o: float(np.mean([dist(o, p) for p in points]))
+        posts = sorted((dict(o, name=n, cells=round(min(dist(o, p) for p in points), 1), far=far(o)) for n, o in outposts.items()), key=lambda o: o["far"])
+        mine = next((o for o in posts if o["owner"] == "yours"), None)
+        long = shortest(points[0], points)[1]
+        big = len(points) >= 3 or long >= BIG
+        if starts and big and (not mine or mine["cells"] > BACK):
+            direct = min(shortest(z, points)[1] for z in starts)
+            for o in posts:
+                if min(dist(z, o) for z in starts) + shortest(o, points)[1] - direct > min(detour, mine["far"] - o["far"] if mine else detour):       # one respawn has to win it back
+                    continue
+                if o["owner"] != "yours" and o["cells"] <= BACK and (not mine or o["far"] + 2 < mine["far"]) and (o.get("until") or 0) <= now:
+                    return dict(o, take=True, instead=mine and {"name": mine["name"], "cells": mine["cells"]})
+        return dict(mine, take=False) if mine else None
+
+    def _stop(self, group, active, pos, short=(), fights=(), outposts={}):
+        mid = {"x": median(g["x"] for g in group), "y": median(g["y"] for g in group)}
+        mid = min(group, key=lambda g: dist(mid, g))        # a real marker, not the empty middle
+        x, y = mid["x"], mid["y"]
+        s = {"x": x, "y": y, "tasks": sorted({g["task"] for g in group} & active),
+             "pick_up": sorted({g["task"] for g in group} - active), "goals": group}
+        both = s["tasks"] + s["pick_up"]
+        s["kind"] = "goal" if any(g["kind"] == "goal" for g in group) else group[0]["kind"]
+        s["region"] = self.g["tasks"][group[0]["task"]]["region"]
+        if s["kind"] != "area" and self.g.get("regions"):       # name the trip after where it really is
+            s["region"] = min(self.g["regions"], key=lambda r: dist(self.g["regions"][r], s))
+        usable = [z for z in self.lz if z["state"] == "open"] or self.lz
+        lz = min(usable, key=lambda p: dist(s, p))
+        closer = min(self.lz, key=lambda p: dist(s, p))
+        s["unlock"] = dict(closer, cells=round(dist(s, closer), 1)) \
+            if closer["state"] == "locked" and dist(s, closer) + 1 < dist(s, lz) else None
+        s["lz"] = dict(lz, cells=round(dist(s, lz), 1), way=way(lz, s))
+        s["from_you"] = {"cells": round(dist(pos, s), 1), "way": way(pos, s)} if pos else None
+        order = ["weapons", "gear", "valuables", "medical", "ammo"]
+        groups = {}
+        for p in self.g["top_loot"]:
+            if dist(s, p) <= LOOT_NEAR:
+                groups.setdefault((p["box"], int(p["x"]), int(p["y"]), p.get("lock")), []).append(p)
+        s["loot"] = sorted(({"box": k[0], "x": v[0]["x"], "y": v[0]["y"], "n": len(v), "kind": v[0]["kind"], "lock": k[3],
+                             "cells": round(dist(s, v[0]), 1)} for k, v in groups.items()),
+                           key=lambda b: (order.index(b["kind"]), b["cells"]))[:6]
+        text = " ".join(" ".join([self.g["tasks"][t]["summary"]] + self.g["tasks"][t]["goals"]) for t in both).lower()
+        s["keys"] = [k for n, k in self.key_names if n in text]
+        s["bring"] = sorted({i for t in both for i in self.g["tasks"][t]["items"]})
+        near, count = np.flatnonzero(np.hypot(self._spots[:, 0] - x, self._spots[:, 1] - y) <= LOOT_NEAR), {}
+        for i in near:
+            for iid in short & set(self.g["loot"][i]["items"]) if short else ():
+                count[iid] = count.get(iid, 0) + 1
+        s["parts"] = [{"id": i, "n": n} for i, n in sorted(count.items(), key=lambda c: -c[1])][:5]
+        # PvP risk, in the same points as the rest of the score.
+        homes = self.g.get("regions") or {}
+        s["risk"] = max([3 if r["level"] == "high" else 1.5 for r in REPORTED if r["region"] == s["region"] or r["region"] in homes and dist(homes[r["region"]], s) < 8], default=0)
+        s["risk"] += 8 if any(dist(f, s) < 8 for f in fights) else 0
+        foes = sorted((round(dist(o, s), 1), n) for n, o in outposts.items() if o["owner"] == "enemy" and dist(o, s) < 8)
+        s["risk"] += min(len(foes), 2)
+        s["foes"] = [{"name": n, "cells": d} for d, n in foes[:2]]
+        return s

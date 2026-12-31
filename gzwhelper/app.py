@@ -1,0 +1,281 @@
+"""Starts the watcher, a page only this PC can open, and the helper window."""
+import argparse
+import ctypes
+import json
+import re
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import hypot
+from pathlib import Path
+from urllib.parse import unquote
+
+from . import live
+from .loot import Advice
+from .match import ItemMatcher, TaskMatcher
+from .planner import Planner
+from .pvp import REPORTED
+from .quests import Details
+from .state import State
+from .towns import Towns
+from .watcher import Watcher
+
+ROOT = Path(__file__).resolve().parent.parent
+PORT = 8791
+SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
+
+
+class Helper:
+    def __init__(self, root=ROOT, state_path=None):
+        self.guide = json.loads((root / "data" / "guide.json").read_text("utf8"))
+        self.align = json.loads((root / "data" / "map" / "align.json").read_text("utf8"))
+        self.state = State(state_path or root / "data" / "state.json")
+        self.planner = Planner(self.guide)
+        self.plan_key = self.plan = None
+        self.towns = Towns(self.guide, root / "data")
+        self.details = Details(self.guide, root / "data" / "quests")
+        self.dwell, self.keys = {}, None
+        self.watcher = Watcher(self.guide, self.state, TaskMatcher(self.guide["tasks"]), ItemMatcher(self.guide["items"]), root)
+        self.advice = Advice(self.guide, self.watcher.finds.p)
+
+    def layers(self):
+        """The parts of the map that never change while the helper runs."""
+        g = self.guide
+        return {k: g[k] for k in ("lz", "regions", "top_loot", "hotspots", "doors", "key_guide", "photos")} | {"align": self.align, "pvp": REPORTED, "show3d": SHOW_3D,
+            "sites": [dict(s, ready=s["ready"] and SHOW_3D) for s in self.towns.list() if SHOW_3D or not s["model"]]}
+
+    def view(self):
+        st, g = self.state, self.guide
+        with st.lock:
+            tasks = {t: st.status(t) for t in {**st.d["tasks"], **st.d["fixes"]}}
+            seen = {t: v["at"] for t, v in st.d["tasks"].items()}
+            pos, fixes, faction = st.d["position"], dict(st.d["fixes"]), st.d["faction"]
+        have = st.stock()
+        with st.lock:
+            self.planner.learn(st.d["places"])
+            goals, outposts = dict(st.d["goals"]), {k: dict(v) for k, v in st.d["outposts"].items()}
+            built = {k: v["next"] - 1 for k, v in st.d["stations"].items()}
+            fights = [dict(f) for f in st.d["fights"]]
+        used = set(tasks) & set(g["tasks"])
+        live = [t for t in used if tasks[t] in ("active", "available", "seen")]
+        self.details.want(live)
+        details = {t: d for t in live if (d := self.details.load(t))}
+        been = self.visited(pos)
+        now = [f for f in fights if time.time() - f["last"] < 600]
+        key = json.dumps([tasks, pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
+                          [z["state"] for z in self.planner.lz], sorted(been), [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+        if key != self.plan_key:            # planning only when something changed keeps the processor free
+            self.plan_key, self.plan = key, self.planner.plan(tasks, pos, have, details, goals, built, now, outposts, been, time.time())
+        plan = self.plan
+        items = {i for t in used for i in g["tasks"][t]["items"]} | set(have)
+        items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
+        w = self.watcher
+        return {
+            "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
+            "position": pos, "guess": w.track.guess(), "checks": w.track.d["checks"][-5:], "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
+            "tasks": {t: dict(self.task(t, tasks[t], seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
+            "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
+            "keys": {k: g["keys"][k] for s in plan["stops"] for k in s["keys"]},
+            "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
+            "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")},
+        }
+
+
+    def visited(self, pos):
+        """Stops you have stood at for a while lately, so the trip moves on by itself."""
+        now, been = time.time(), self.state.d.setdefault("been", {})
+        for k in [k for k, t in been.items() if now - t > 4 * 3600]:
+            del been[k]
+        g = self.watcher.track.live()
+        if self.plan and g and not g["lost"] and g["off"] <= 40:
+            for p in (p for t in self.plan["stops"] for p in t["route"]):
+                k = f"{p['x']:.2f},{p['y']:.2f}"
+                if hypot(p["x"] - g["x"], p["y"] - g["y"]) * 97.5 > (60 if p["rough"] else max(20, g["off"])):
+                    self.dwell.pop(k, None)
+                elif now - self.dwell.setdefault(k, now) > 20:
+                    been[k] = now
+        return set(been)
+
+    def looking(self):
+        """What you are looking at right now, and whether it is worth taking."""
+        look = self.watcher.finds.look
+        if not look or time.time() - look["at"] > 5 or not look["take"]:
+            return None
+        if not self.keys or self.keys[0] != (look["name"], self.plan_key):
+            st, short = self.state, {}
+            with st.lock:
+                tasks = {t: st.status(t) for t in {**st.d["tasks"], **st.d["fixes"]}}
+            for u in (self.plan or {"shopping": []})["shopping"]:
+                for p in u["parts"]:
+                    short[p["id"]] = short.get(p["id"], 0) + p["need"] - p["have"]
+            self.keys = (look["name"], self.plan_key), self.advice.about(look["name"], tasks, short, st.stock())
+        return self.keys[1]
+
+    def task(self, tid, status, at, extra):
+        t = dict(self.guide["tasks"][tid], status=status, at=at)
+        if extra:
+            t["spots"] = t["spots"] or extra["spots"]
+            t["hunts"] = [] if t["spots"] else self.planner.hunts(tid, extra)
+            t["ways"] = {i["slug"]: {"loose": i["loose"], "enemies": i["enemies"]} for i in extra["items"]}
+        return t
+
+
+CLOSE = {}
+
+
+def close_up(x, y, align):
+    """A sharp piece of the real map around a spot, with the spot ringed."""
+    import cv2
+    key = (x, y)
+    if key not in CLOSE:
+        if len(CLOSE) > 200:
+            CLOSE.clear()
+        a = align["affine"]
+        px, py = (a[r][0] * x + a[r][1] * y + a[r][2] for r in (0, 1))
+        w, h = 220, 120                       # about 250 m across
+        x0, y0 = int(min(max(px - w / 2, 0), 8192 - w)), int(min(max(py - h / 2, 0), 4096 - h))
+        c, r = x0 // 1024, y0 // 1024
+        def tile(i, j):
+            f = ROOT / "data" / "map" / f"t{min(i, 7)}_{min(j, 3)}.jpg"
+            return cv2.imread(str(f))
+        big = cv2.vconcat([cv2.hconcat([tile(c, r + j), tile(c + 1, r + j)]) for j in (0, 1)])
+        img = big[y0 - r * 1024:, x0 - c * 1024:][:h, :w]
+        img = cv2.resize(img, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        at = (int((px - x0) * 3), int((py - y0) * 3))
+        cv2.circle(img, at, 34, (20, 24, 18), 7, cv2.LINE_AA)
+        cv2.circle(img, at, 34, (46, 171, 255), 3, cv2.LINE_AA)
+        CLOSE[key] = cv2.imencode(".jpg", img, [1, 85])[1].tobytes()
+    return CLOSE[key]
+
+
+def handler(helper, port=PORT):
+    ui = Path(__file__).with_name("ui.html").read_bytes()
+    picture = (ROOT / "data" / "map" / "ui.jpg").read_bytes()
+    ours = {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, body, kind, code=200, cache="no-store"):
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.headers.get("Host") not in ours:
+                return self.send(b"", "text/plain", 403)
+            if self.path == "/favicon.ico":
+                return self.send(b"", "image/x-icon", 204)
+            if self.path == "/":
+                return self.send(ui, "text/html; charset=utf-8")
+            if self.path == "/map.jpg":
+                return self.send(picture, "image/jpeg", cache="max-age=86400")
+            if self.path == "/state":
+                return self.send(json.dumps(helper.view()).encode(), "application/json")
+            m = re.fullmatch(r"/lib/(three|orbit|splats)\.js|/(town)\.js", self.path)
+            if m:
+                return self.send((ROOT / "gzwhelper" / ("town.js" if m[2] else f"lib/{m[1]}.js")).read_bytes(), "text/javascript; charset=utf-8", cache="max-age=86400" if m[1] else "no-store")
+            m = re.fullmatch(r"/place/([a-z0-9-]+)\.ply", self.path)
+            if m and (f := ROOT / "data" / "places" / f"{m[1]}.ply").is_file():
+                return self.send(f.read_bytes(), "application/octet-stream")
+            m = re.fullmatch(r"/town/(\d{1,2})(\.jpg)?", self.path)
+            if m and int(m[1]) < len(helper.towns.sites):
+                if m[2]:
+                    return self.send(helper.towns.picture(int(m[1]), helper.align, ROOT / "data" / "map"), "image/jpeg")
+                return self.send(json.dumps(helper.towns.place(int(m[1]))).encode(), "application/json")
+            if self.path == "/live":
+                return self.send((ROOT / "gzwhelper" / "live.html").read_bytes(), "text/html; charset=utf-8")
+            if self.path == "/live/status":
+                return self.send(json.dumps(live.read()).encode(), "application/json")
+            if self.path.split("?")[0] == "/live/now.jpg" and (live.HOME / "now.jpg").is_file():
+                return self.send((live.HOME / "now.jpg").read_bytes(), "image/jpeg")
+            if self.path == "/me":
+                return self.send(json.dumps({"me": helper.watcher.track.live(), "look": helper.looking()}).encode(), "application/json")
+            if self.path == "/layers":
+                return self.send(json.dumps(helper.layers()).encode(), "application/json")
+            m = re.fullmatch(r"/close/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)", self.path)
+            if m:
+                return self.send(close_up(float(m[1]), float(m[2]), helper.align), "image/jpeg", cache="max-age=86400")
+            m = re.fullmatch(r"/photo/([\w-]+\.(?:png|webp|jpg))", self.path)
+            if m and (f := ROOT / "data" / "photos" / m[1]).is_file():
+                kind = {"png": "png", "webp": "webp", "jpg": "jpeg"}[f.suffix[1:]]
+                return self.send(f.read_bytes(), f"image/{kind}", cache="max-age=86400")
+            m = re.fullmatch(r"/tile/(\d_\d)|/icon/([a-z0-9-]+)|/find/([a-z0-9-]+)", unquote(self.path))
+            if m and m[3]:
+                return self.send(json.dumps(helper.planner.where(m[3])).encode(), "application/json")
+            if m:
+                f = ROOT / "data" / (f"map/t{m[1]}.jpg" if m[1] else f"icons/{m[2]}.webp")
+                if f.is_file():
+                    return self.send(f.read_bytes(), "image/jpeg" if m[1] else "image/webp", cache="max-age=86400")
+            self.send(b"", "text/plain", 404)
+
+        def do_POST(self):
+            # The extra header stops other web pages from sending changes here.
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan"):
+                return self.send(b"", "text/plain", 403)
+            try:
+                d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
+                if self.path == "/practice":
+                    helper.watcher.practice.switch(bool(d["on"]))
+                    return self.send(b"{}", "application/json")
+                if self.path == "/scan":
+                    helper.watcher.scan.switch(bool(d["on"]))
+                    return self.send(b"{}", "application/json")
+                task, status = d["task"], d["status"]
+            except (ValueError, KeyError, TypeError):
+                return self.send(b"", "text/plain", 400)
+            if task not in helper.guide["tasks"] or status not in (None, "active", "done", "ignored"):
+                return self.send(b"", "text/plain", 400)
+            helper.state.fix_task(task, status)
+            helper.state.save()
+            self.send(b"{}", "application/json")
+
+    return H
+
+
+def second_screen(webview):
+    screens = webview.screens
+    return next((s for s in screens if (s.x, s.y) != (0, 0)), screens[0])
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--no-window", action="store_true", help="page only, no window")
+    a.add_argument("--port", type=int, default=PORT)
+    a.add_argument("--state", type=Path, help="use another progress file (for testing)")
+    a.add_argument("--no-watch", action="store_true", help="do not look at the game (for checking the page)")
+    args = a.parse_args()
+    # Below-normal priority: the game always goes first.
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(ctypes.windll.kernel32.GetCurrentProcess()), 0x4000)
+    helper = Helper(state_path=args.state)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(helper, args.port))
+    except OSError:
+        raise SystemExit("The helper is already running.")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    helper.details.start()
+    if not args.no_watch:
+        helper.watcher.start()
+    if args.no_window:
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+    else:
+        import webview
+        webview.create_window("Gray Zone helper", f"http://127.0.0.1:{args.port}/", screen=second_screen(webview),
+                              width=1500, height=950, background_color="#12160f")
+        webview.start()
+    helper.watcher.stop_flag.set()
+    if not args.no_watch:
+        helper.watcher.join(5)
+        helper.state.save()
+
+
+if __name__ == "__main__":
+    main()
