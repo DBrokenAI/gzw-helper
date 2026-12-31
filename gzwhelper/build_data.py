@@ -449,6 +449,12 @@ def refresh(raw=None, saved=None, say=lambda text: None):
     g = build(raw, layers(saved))
     if len(g["tasks"]) < 300 or len(g["lz"]) < 40 or len(g["top_loot"]) < 100 or len(g["doors"]) < 50:
         raise RuntimeError("that looks incomplete; keeping the old data")
+    try:
+        old = json.loads((ROOT / "data" / "guide.json").read_text("utf8"))
+    except (OSError, ValueError):
+        old = {}
+    if any(len(g[k]) < .8 * len(old.get(k) or ()) for k in ("tasks", "lz", "top_loot", "doors", "loot")):
+        raise RuntimeError("a big part is missing; keeping the old data")
     say("Getting the map")
     prepare()
     if not (ROOT / "data" / "map" / "t7_3.jpg").exists():

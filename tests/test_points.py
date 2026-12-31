@@ -8,7 +8,7 @@ import cv2
 import pytest
 
 from gzwhelper import mapread, readers
-from gzwhelper.corrections import NAMED, WRONG, correct
+from gzwhelper.corrections import MOVED, NAMED, WRONG, correct
 from gzwhelper.ocr import Ocr
 from gzwhelper.state import State
 
@@ -29,7 +29,7 @@ def test_wrong_spots_are_gone_and_named_places_used():
             assert any((s["x"], s["y"]) == (x, y) and part in s["text"] and not s["exact"] for s in G["tasks"][t]["spots"]), (t, part)
     assert correct(copy.deepcopy(G)) == G
     changed = {t for t in G["tasks"] if {s["text"] for s in G["tasks"][t]["spots"]} != {s["text"] for s in RAW["tasks"][t]["spots"]}}
-    assert changed <= set(WRONG)            # no other task lost a goal
+    assert changed <= set(WRONG) | {m[0] for m in MOVED}            # no other task lost a goal
 
 
 def test_outpost_names():

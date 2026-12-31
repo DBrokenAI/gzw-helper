@@ -27,6 +27,7 @@ class State:
     def see_tasks(self, found, now=None):
         now = now or time.time()
         with self.lock:
+            before = {t: v["status"] for t, v in self.d["tasks"].items()}
             for tid, status in found.items():
                 old = self.d["tasks"].get(tid, {})
                 if status == "seen":      # name visible but no status word: keep what we knew
@@ -34,6 +35,30 @@ class State:
                 if old.get("status") != status:
                     self.d["fixes"].pop(tid, None)   # the game moved on, so an old correction lapses
                 self.d["tasks"][tid] = {"status": status, "at": now}
+            self._losses(before, found, now)
+
+    def _losses(self, before, found, now):
+        """Which tasks failed while you were on them, and which came through it."""
+        lost = [t for t, s in found.items() if s == "failed" and before.get(t) == "active"]
+        kept = [t for t, s in found.items() if s == "active" and before.get(t) == "active"]
+        log = self.d.setdefault("losses", [])
+        last = log[-1] if log and now - log[-1]["at"] < 120 else None       # the list is read in parts while you scroll
+        if lost and not last:
+            log.append(last := {"at": now, "lost": [], "kept": []})
+        if last:
+            last["lost"] = sorted({*last["lost"], *lost})
+            last["kept"] = sorted({*last["kept"], *kept} - set(last["lost"]))
+        del log[:-100]
+
+    def losses(self):
+        """{task: [times it failed on you, times it stayed when others failed]}"""
+        out = {}
+        with self.lock:
+            for e in self.d.get("losses", []):
+                for i, k in enumerate(("lost", "kept")):
+                    for t in e[k]:
+                        out.setdefault(t, [0, 0])[i] += 1
+        return out
 
     def fix_task(self, tid, status):
         with self.lock:

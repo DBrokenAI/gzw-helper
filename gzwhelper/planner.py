@@ -63,6 +63,19 @@ class Planner:
         self._found, self._builds = {}, {}
         self._spots = np.array([[p["x"], p["y"]] for p in guide["loot"]]) if guide["loot"] else np.zeros((0, 2))
         self.lz = [dict(z, state="unknown") for z in guide["lz"]]
+        # How many different quests come after each one, all the way down its chain.
+        after = defaultdict(set)
+        for tid, t in guide["tasks"].items():
+            for p in t["prereq"]:
+                after[p].add(tid)
+
+        def chain(tid, seen):
+            for n in after.get(tid, ()):
+                if n not in seen:
+                    seen.add(n)
+                    chain(n, seen)
+            return seen
+        self.opens = {tid: len({guide["tasks"][t]["name"] for t in chain(tid, set())} - {guide["tasks"][tid]["name"]}) for tid in after if tid in guide["tasks"]}
         self.key_names = sorted(((k["name"].lower(), kid) for kid, k in guide["keys"].items()), key=lambda x: -len(x[0]))
 
     def learn(self, places):
@@ -194,7 +207,7 @@ class Planner:
             return hunts
         return [{"x": c["x"], "y": c["y"], "text": (t["goals"] or [t["summary"]])[0], "task": tid, "kind": "area", "exact": False}]
 
-    def plan(self, tasks, position, have, details={}, goals={}, built={}, fights=(), outposts={}, been=(), now=0):
+    def plan(self, tasks, position, have, details={}, goals={}, built={}, fights=(), outposts={}, been=(), now=0, both=()):
         """tasks: {id: status}. Returns trips, best first. A trip covers quests you
         are on and ones you could accept, and goes on to others close by."""
         known = [t for t in tasks if t in self.g["tasks"]]
@@ -225,7 +238,7 @@ class Planner:
         def worth(s):
             new = {c if isinstance(c, str) else c[0] for c in cover(s) - done}
             mine = len(new & set(active))
-            return (25 if mine else 0) + 10 * mine + 4 * min(len(new) - mine, 5) + (3 if s["kind"] == "goal" else 0) \
+            return (25 if mine else 0) + 10 * mine + 1.5 * min(sum(self.opens.get(t, 0) for t in new), 4) + 10 * len(new & set(both)) + 4 * min(len(new) - mine, 5) + (3 if s["kind"] == "goal" else 0) \
                 + min(len(s["parts"]), 4) + min(sum(l["n"] for l in s["loot"]), 6) * .5 \
                 - s["risk"] - (dist(pos, s) * .25 if pos else 0)
 
@@ -255,6 +268,28 @@ class Planner:
         for t in trips:
             t["leave"] = done[0]["out"] if done and not t["over"] and not t["walk"] else None
         return {"stops": trips, "placeless": placeless, "shopping": shop}
+
+    def team(self, mine, theirs, *rest):
+        """The one trip that helps you and your teammates most, or None. Both lists
+        are {id: status}. Quests only they have are kept apart, so you know whose is whose."""
+        on = ("active", "available")
+        mine, theirs = ({t: s for t, s in x.items() if s in on and t in self.g["tasks"]} for x in (mine, theirs))
+        union = {t: "active" if "active" in (mine.get(t), theirs.get(t)) else "available" for t in {**mine, **theirs}}
+        best = None
+        for trip in self.plan(union, *rest, both=set(mine) & set(theirs))["stops"]:
+            here = {t for p in trip["route"] for t in p["tasks"]}
+            a, b = (sum(3 if x[t] == "active" else 1 for t in here & set(x)) for x in (mine, theirs))
+            shared = sum(mine[t] == theirs[t] == "active" for t in here & set(mine) & set(theirs))      # one visit finishes it for everyone
+            rank = min(a, b) + 3 * shared, trip["score"]
+            if a and b and not trip["over"] and (not best or rank > best[0]):
+                best = rank, trip
+        if not best:
+            return None
+        for s in [best[1], *best[1]["then"]]:
+            ids = s["tasks"] + s["pick_up"]
+            s["tasks"], s["pick_up"] = ([t for t in ids if mine.get(t) == k] for k in on)
+            s["theirs"], s["both"] = [t for t in ids if t not in mine], [t for t in ids if t in mine and t in theirs]
+        return dict(best[1], team=True)
 
     def _route(self, trip, pos=None, been=(), outposts={}, now=0):
         """The walk itself. Every point is one of the trip's own markers, never a

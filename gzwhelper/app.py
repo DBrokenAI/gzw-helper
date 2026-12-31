@@ -22,13 +22,14 @@ from .pvp import REPORTED
 from .quests import Details
 from .state import State
 from .towns import Towns
+from .updates import Updates
 from .watcher import Watcher
 
 PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.3"
+VERSION = "1.4"
 
 
 class Helper:
@@ -50,7 +51,13 @@ class Helper:
                     del posts[name]
                 elif "v" not in posts[name]:                # it also put them about 20 m too far north; the next look makes it exact
                     posts[name] |= {"v": 2, "y": round(posts[name]["y"] - .2, 2)}
-        self.team = Team(self.state, self.guide, self.watcher.track.live)
+        self.updates = None
+        self.team = Team(self.state, self.guide, self.watcher.track.live, quests=self.open_quests)
+
+    def open_quests(self):
+        st = self.state
+        with st.lock:
+            return {t: s for t in sorted({**st.d["tasks"], **st.d["fixes"]}) if t in self.guide["tasks"] and (s := st.status(t)) in ("active", "available")}
 
     def layers(self):
         """The parts of the map that never change while the helper runs."""
@@ -78,21 +85,25 @@ class Helper:
         details = {t: d for t in live if (d := self.details.load(t))}
         been = self.visited(pos)
         now = [f for f in fights if time.time() - f["last"] < 600]
+        wants = self.team.wants()
         key = json.dumps([tasks, pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
-                          [z["state"] for z in self.planner.lz], sorted(been), theirs, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+                          [z["state"] for z in self.planner.lz], sorted(been), theirs, sorted(wants.items()), [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
         if key != self.plan_key:            # planning only when something changed keeps the processor free
             self.plan_key, self.plan = key, self.planner.plan(tasks, pos, have, details, goals, built, now, outposts, been, time.time())
+            both = wants and self.planner.team({t: tasks[t] for t in tasks if t in g["tasks"]}, wants, pos, have, details, goals, built, now, outposts, been, time.time())
+            if both:
+                self.plan["stops"].insert(0, both)
             if theirs:
                 trip = self.planner.shared(theirs, tasks, pos, details, outposts, been, now)
                 key = self.plan["stops"]
                 key.insert(len(key) if trip["over"] else 0, trip)
-        used |= extra
         plan = self.plan
+        used |= extra | {t for s in plan["stops"] for u in [s, *s["then"]] for t in u.get("theirs") or ()}
         items = {i for t in used for i in g["tasks"][t]["items"]} | set(have)
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "team": self.team.view(), "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
+            "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
             "position": pos, "guess": w.track.guess(), "checks": w.track.d["checks"][-5:], "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
             "tasks": {t: dict(self.task(t, tasks.get(t, "theirs"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
@@ -133,12 +144,52 @@ class Helper:
         return self.keys[1]
 
     def task(self, tid, status, at, extra):
-        t = dict(self.guide["tasks"][tid], status=status, at=at)
+        t = dict(self.guide["tasks"][tid], status=status, at=at, opens=self.planner.opens.get(tid, 0))
         if extra:
             t["spots"] = t["spots"] or extra["spots"]
             t["hunts"] = [] if t["spots"] else self.planner.hunts(tid, extra)
             t["ways"] = {i["slug"]: {"loose": i["loose"], "enemies": i["enemies"]} for i in extra["items"]}
         return t
+
+
+class Handle:
+    """Stands in for the helper, so it can start over with new data while its page stays open."""
+    def __init__(self, state_path=None, watch=True):
+        self.now, self.path, self.watch = Helper(state_path=state_path), state_path, watch
+
+    def __getattr__(self, name):
+        return getattr(self.now, name)
+
+    def quiet(self):
+        g = self.now.watcher.track.live()
+        return not self.now.watcher.tab and not (g and g["moving"])
+
+    def renew(self, stop, patience=1800):
+        """Waits for a moment you are standing still, then takes the new data into use.
+        Your place, quests and team stay."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            Helper(state_path=Path(d) / "state.json")       # does the new data work at all? If not this stops here
+        until = time.time() + patience
+        while not self.quiet() and time.time() < until:
+            if stop.wait(3):
+                return
+        old = self.now
+        old.watcher.stop_flag.set()
+        if self.watch:
+            old.watcher.join(10)
+        old.team.close()
+        for x in old.team.links:
+            x.close()
+        with old.state.lock:
+            old.state.d["track"] = old.watcher.track.saved()
+        old.state.save()
+        new = Helper(state_path=self.path)
+        new.updates = old.updates
+        new.details.start()
+        self.now = new
+        if self.watch:
+            new.watcher.start()
 
 
 CLOSE = {}
@@ -366,12 +417,14 @@ def busy(port):
 
 def open_up(args):
     """The helper itself: its page, its watcher and the pictures still missing."""
-    helper = Helper(state_path=args.state)
+    helper = Handle(args.state, not args.no_watch)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(helper, args.port))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     helper.details.start()
     if not args.no_watch:
         helper.watcher.start()
+        helper.now.updates = Updates(helper, VERSION)
+        helper.updates.start()
     if not (ROOT / "data" / "pictures.done").exists():
         def rest():
             try:
@@ -431,6 +484,8 @@ def main():
         if not opened:
             return
         helper = opened[0]
+    if helper.updates:
+        helper.updates.stop_flag.set()
     helper.team.close()
     helper.watcher.stop_flag.set()
     if not args.no_watch:

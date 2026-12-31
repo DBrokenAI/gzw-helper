@@ -4,7 +4,7 @@ Both computers call out to free public message relays, so no router needs
 changing. The invite code holds a random secret. It makes the key every message
 is locked with and the name of the channel, so a relay only ever passes on
 scrambled bytes. Nothing is sent unless you start or join a team, and then only
-your place on the map and the routes you share."""
+your place on the map, the names of your open quests and the routes you share."""
 import base64
 import hashlib
 import json
@@ -63,7 +63,8 @@ def number(v, low, high):
 
 
 class Team:
-    def __init__(self, state, guide, place, relays=RELAYS, link=Relay):
+    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}):
+        self.quests = quests
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
         self.secret = None
@@ -130,7 +131,7 @@ class Team:
     # ---- talking
     def _talk(self, stop):
         """Once a second while you move, every five seconds otherwise."""
-        before, at = None, 0
+        before, at, told, told_at = None, 0, None, 0
         while not stop.wait(1):
             try:
                 g = self.place()
@@ -138,6 +139,11 @@ class Team:
                 if now != before or time.time() - at >= 5:
                     before, at = now, time.time()
                     self.tell()
+                # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
+                q, here = self.quests(), {i for i, m in list(self.mates.items()) if m["at"]}
+                if here and (q, here) != told or time.time() - told_at > 30:
+                    told, told_at = (q, here), time.time()
+                    self.tell({"r": None, "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
@@ -183,7 +189,11 @@ class Team:
                 if p is not None:
                     p = {"x": number(p["x"], 80, 270), "y": number(p["y"], 80, 200), "heading": None if p["h"] is None else number(p["h"], -720, 720),
                          "off": number(p["off"], 0, 1e5), "lost": p["lost"] is True, "since": time.time() - number(p["age"], 0, 1e7)}
-                self.mates[who] = {"n": n, "at": time.time(), "p": p}
+                q = d.get("q")
+                if q is not None:
+                    a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
+                    q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
+                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}}
                 r = d.get("r")
             except Exception:
                 return
@@ -199,9 +209,19 @@ class Team:
                 self.state.d["shared"], self.state.d["shared_id"] = route, r[0]
             self.state.save()
 
+    def wants(self):
+        """Every quest a teammate who is here is on or could accept."""
+        out = {}
+        with self.lock:
+            for m in self.mates.values():
+                if time.time() - m["at"] < GONE:
+                    for t, s in (m.get("q") or {}).items():
+                        out[t] = "active" if "active" in (s, out.get(t)) else s
+        return out
+
     def view(self):
         with self.lock:
             now = time.time()
-            mates = [{"id": i, "quiet": round(now - m["at"]), **(m["p"] or {}), "placed": bool(m["p"])}
+            mates = [{"id": i, "quiet": round(now - m["at"]), **(m["p"] or {}), "placed": bool(m["p"]), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
             return {"on": bool(self.secret), "up": any(x.up for x in self.links), "mates": mates, "route": self.state.d.get("shared_id")}

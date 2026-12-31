@@ -1,0 +1,95 @@
+"""Keeps the helper current: new quest and loot data after a game patch, and word
+of a new version of the program. Looks a few times a day and says nothing about
+you: it only reads public pages."""
+import json
+import re
+import shutil
+import threading
+import time
+
+from . import build_data
+from .paths import HOME
+
+LATEST = "https://api.github.com/repos/DBrokenAI/gzw-helper/releases/latest"
+PAGE = "https://github.com/DBrokenAI/gzw-helper/releases/latest"
+DAY = 86400
+
+
+def numbers(version):
+    return tuple(int(n) for n in re.findall(r"\d+", version or "")[:3])
+
+
+def newer(mine):
+    """The latest version on offer, if it is newer than this one."""
+    import requests
+    r = requests.get(LATEST, headers=build_data.UA, timeout=20)
+    r.raise_for_status()
+    tag = str(r.json().get("tag_name", ""))
+    return tag.lstrip("v") if re.fullmatch(r"v?\d+(\.\d+){1,2}", tag) and numbers(tag) > numbers(mine) else None
+
+
+def loot_build():
+    """One small page tells which game build the public map data is from."""
+    import requests
+    r = requests.get(f"{build_data.ZONE}/locations/markers", params={"category": "landing_zones"}, headers=build_data.UA, timeout=30)
+    r.raise_for_status()
+    return r.json().get("build") or ""
+
+
+def same(a, b):
+    skip = ("built",)
+    return json.dumps({k: v for k, v in a.items() if k not in skip}, sort_keys=True) == json.dumps({k: v for k, v in b.items() if k not in skip}, sort_keys=True)
+
+
+class Updates(threading.Thread):
+    def __init__(self, handle, version, home=HOME, newer=newer, build=loot_build, refresh=build_data.refresh):
+        super().__init__(daemon=True)
+        self.handle, self.version, self.data = handle, version, home / "data"
+        self.newer, self.build, self.refresh = newer, build, refresh
+        self.offer, self.stop_flag = None, threading.Event()
+        try:
+            self.d = json.loads((self.data / "updates.json").read_text("utf8"))
+        except (OSError, ValueError):
+            self.d = {}
+
+    def view(self):
+        return {"offer": self.offer, "page": PAGE, "checked": self.d.get("checked"), "changed": self.d.get("changed")}
+
+    def run(self):
+        wait = 30
+        while not self.stop_flag.wait(wait):
+            wait = 6 * 3600
+            try:
+                self.offer = self.newer(self.version)
+            except Exception as e:          # offline: try again later
+                print("version check:", e)
+            try:
+                self.look()
+            except Exception as e:
+                print("data check:", e)
+                wait = 3600
+
+    def look(self, now=None):
+        """Once a day a glance, and everything once the game build changed or three days passed."""
+        now = now or time.time()
+        if now - self.d.get("checked", 0) < DAY:
+            return False
+        old = json.loads((self.data / "guide.json").read_text("utf8"))
+        changed = False
+        if self.build() != old.get("loot_build") or now - self.d.get("full", 0) > 3 * DAY:
+            keep = self.data / "guide.old.json"
+            shutil.copyfile(self.data / "guide.json", keep)
+            new = self.refresh()
+            changed = not same(old, new)
+            if changed:
+                try:
+                    self.handle.renew(self.stop_flag)
+                except Exception:           # the new data does not work here: go on with the old
+                    shutil.copyfile(keep, self.data / "guide.json")
+                    raise
+                self.d["changed"] = now
+                build_data.pictures(new)
+            self.d["full"] = now
+        self.d["checked"] = now
+        (self.data / "updates.json").write_text(json.dumps(self.d), "utf8")
+        return changed

@@ -16,7 +16,7 @@ SAFE = re.compile(r"[a-z0-9-]+")
 class Details(threading.Thread):
     def __init__(self, guide, folder, get=None):
         super().__init__(daemon=True)
-        self.tasks, self.folder = guide["tasks"], Path(folder)
+        self.tasks, self.folder, self.build = guide["tasks"], Path(folder), guide.get("loot_build", "")
         self.folder.mkdir(parents=True, exist_ok=True)
         self.get, self.memory, self.failed = get or self._get, {}, {}
         self.wanted, self.wake = [], threading.Event()
@@ -29,7 +29,7 @@ class Details(threading.Thread):
         return r.json()
 
     def want(self, tids):
-        self.wanted = [t for t in tids if self.tasks[t].get("zi") and self.load(t) is None]
+        self.wanted = [t for t in tids if self.tasks[t].get("zi") and (self.load(t) or {}).get("build") != self.build]        # new, or from before a patch
         if self.wanted:
             self.wake.set()
 
@@ -61,7 +61,7 @@ class Details(threading.Thread):
     def fetch(self, tid):
         t = self.tasks[tid]
         q = self.get(f"quests/{t['zi']}")
-        d = {"spots": markers(q), "items": [], "caps": capabilities(q)}
+        d = {"spots": markers(q), "items": [], "caps": capabilities(q), "build": self.build}
         for h in t["hand"]:
             if not SAFE.fullmatch(h["slug"]):
                 continue

@@ -29,6 +29,11 @@ NAMED = {
 }
 
 
+# moved by a patch the guide has not caught up with: task, part of the goal, x, y, new text
+MOVED = [("like-a-boss-burans-ak-74n", "encryption hard drive", 143.19, 129.49,
+          "Locate the encryption hard drive in the communications room of the Fort Narith HQ (moved there in patch 0.5.2.0, no hacking tool needed)")]
+
+
 def correct(guide):
     """Changes the guide in place. Doing it twice changes nothing."""
     for tid, t in guide["tasks"].items():
@@ -43,4 +48,8 @@ def correct(guide):
         # An exact spot and the middle of its area are one place, not two stops.
         t["spots"] = [s for s in keep if s["exact"] or not any(
             q["exact"] and q["text"] == s["text"] and hypot(q["x"] - s["x"], q["y"] - s["y"]) < 1.5 for q in keep)]
+    for tid, part, x, y, text in MOVED:
+        for s in guide["tasks"].get(tid, {}).get("spots") or []:
+            if part in s["text"] and "communications room" not in s["text"]:       # the source knows by itself now
+                s.update(x=x, y=y, exact=False, text=text)
     return guide

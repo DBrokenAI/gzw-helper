@@ -22,7 +22,17 @@ To run from source instead: install Python 3.12, then `setup.cmd`.
 - **Live positions:** in the Team tab one player presses Start a team and pastes the copied invite to the other, who copies it and presses Join with copied invite. It works from different networks and comes back by itself after a restart
 - **Routes:** Share route sends the trip to the team, where it opens by itself. Without a team it is copied as a code to paste in a chat, and Load teammate's route opens it
 
-Positions go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
+- **One trip for all of you:** while you are in a team the first trip covers quests from each of you, marked by whose they are. Share route sends exactly those stops
+
+Positions, the names of your open quests and shared routes go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
+
+## A shared screen from Discord
+
+Press Discord screen, open the stream in Discord, press Pop Out on it, then Choose the window. It plays inside the helper; drag it by its title, pull its corner or press Bigger. The picture is only shown, never saved or sent, and the helper never touches your Discord account. Keep the pop-out open (it may be behind other windows, but not minimized); the sound keeps coming from Discord.
+
+## Staying up to date
+
+A few times a day the helper asks GitHub whether a new version is out and, once a day, whether the public map data comes from a newer game build. New data is fetched and taken into use by itself while you stand still. Bad or incomplete data is put back.
 
 ## How it works
 
@@ -35,6 +45,8 @@ Positions go through a free public message relay (EMQX, with Mosquitto as a spar
 - Following you: `hud.py` reads the compass and which way the scene moves (`motion`: turning is taken out, so running sideways or diagonally counts right), `track.py` turns that into an estimated position with a walking and a running speed, and each look at your map corrects it and your pace
 - Live dot: a second thread reads the compass and steps about ten times a second (`FastCompass` matches `data/compass.npy`, a picture of the whole compass ring built from the game; if a patch changes the compass it falls back to slow text reading), the page asks `/me` just as often and glides between answers
 - Trips that move on: standing at a stop for 20 seconds ticks it off (forgotten after 4 hours); already near the stops means no flight
+- Fewer failed tasks: each trip says what to accept and what to leave. `state.py` (`losses`) notes which tasks failed while you were on them and which stayed
+- What a quest leads to: `Planner.opens` counts the quests after it in its chain, and trips prefer quests that lead to more
 - Outposts before big trips: `planner._back` suggests taking one when a respawn there saves more walking than it costs, never halfway through a trip, never one that was just captured
 - Flying out: every trip ends at a landing zone (`out`), which counts in the stop order and is not beside a known enemy outpost if there is another; after the last stop the way out stays first (`leave`) until you are gone
 - Loot log: `loot.py` reads the "Take / Loot" prompt and the looting screen, notes what was found where in `data/state.json` (`finds`) and ranks your own spots; a container whose place is known also steadies the dot
