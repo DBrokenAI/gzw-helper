@@ -8,6 +8,7 @@ from pathlib import Path
 class State:
     def __init__(self, path):
         self._lists = {}                # what was read of each region's list while you scroll
+        self._map = {}                  # what the last looks at your map said of each quest
         self.path, self.lock = Path(path), threading.RLock()
         self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
         if self.path.exists():
@@ -16,7 +17,7 @@ class State:
             except (ValueError, OSError):
                 self.path.replace(self.path.with_suffix(".broken"))
 
-        for name in [n for n in self.d["outposts"] if n.startswith("Base") or n == "Camp"]:       # your own base camp was once taken for an outpost
+        for name in [n for n in self.d["outposts"] if n.startswith(("Base", "Pickup")) or n == "Camp"]:       # your own base camp was once taken for an outpost
             self.d["outposts"].pop(name, None)
 
     def save(self):
@@ -37,6 +38,29 @@ class State:
                     self.d["fixes"].pop(tid, None)   # the game moved on, so an old correction lapses
                 self.d["tasks"][tid] = {**({"list": old["list"]} if "list" in old else {}), "status": status, "at": now}
             self._losses(before, found, now)
+
+    def see_map(self, said, gone, now=None):
+        """Which quests the marks on your map show. One look can go wrong, so two have to agree, and three
+        before a quest is let go. "off": no longer on your map, so finished, failed or ready to hand in."""
+        now = now or time.time()
+        with self.lock:
+            told = said | {t: "off" for t in gone}
+            self._map = {t: v for t, v in self._map.items() if t in told}
+            sure = {}
+            for t, want in told.items():
+                v = self._map.get(t)
+                if not v or v["want"] != want or now - v["last"] > 900:
+                    v = self._map[t] = {"want": want, "n": 0, "last": 0}
+                if now - v["last"] >= 1.5:
+                    v["n"], v["last"] = v["n"] + 1, now
+                if v["n"] >= (3 if want == "off" else 2):
+                    sure[t] = want
+            changed = {t: s for t, s in sure.items() if self.d["tasks"].get(t, {}).get("status") != s}
+            for t in [t for t, s in changed.items() if s == "off" and self.d["tasks"][t]["status"] != "active"]:
+                del self.d["tasks"][t], sure[t]         # one you could have taken, and now cannot
+            self.see_tasks(sure, now)
+            self.d["map_read"] = now if said else self.d.get("map_read")
+        return changed
 
     def see_groups(self, groups, region, now=None):
         """The game says how many quests each region has. Once that many were read

@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 from rapidfuzz import fuzz
 
+from . import progress
 from .match import FACTION_TEXT
 from .mapread import normalise
 
@@ -62,6 +63,7 @@ def read_task_list(rows, matcher, faction=None):
 
 TASK_LIST = (150, 1405, 35, 830)
 TASK_PANEL = (150, 640, 1760, 2520)
+PANEL_TITLE = (160, 210, 1825, 2440)
 STATION = (180, 900, 1970, 2520)
 
 
@@ -100,7 +102,7 @@ def read_task_groups(rows, matcher, faction=None, regions=()):
     return out
 
 
-def read_task_panel(rows, matcher, faction=None, regions=()):
+def read_task_panel(rows, matcher, faction=None, regions=(), frame=None):
     """The quest you have open: its status and each goal with its count.
     A goal cut off at the bottom keeps its count under an empty name."""
     rows = sorted(rows, key=lambda r: r["y"])
@@ -119,7 +121,17 @@ def read_task_panel(rows, matcher, faction=None, regions=()):
             mid = (r["y"] + r["y2"]) / 2
             name = next((n["t"] for n in rows if n["x"] < 2300 and abs((n["y"] + n["y2"]) / 2 - mid) < 16), "")
             goals.append([name, int(m[1]), int(m[2])])
-    return {"task": tid, "status": status, "goals": goals}
+    end = next((r["y"] for r in rows if r["y"] > start and r["t"].lower().startswith("rewards")), 640)
+    boxes, texts = [], [dict(r) for r in rows if start + 15 < r["y"] < end - 20 and r["x"] < 2300 and len(r["t"]) > 2 and not re.fullmatch(r"\d+\s*/\s*\d+", r["t"])]
+    for r in texts if frame is not None else ():
+        mid = (r["y"] + r["y2"]) / 2
+        box = progress.ticked(frame, r["x"], mid)
+        if box is not None:
+            boxes.append([r["t"], box, r])
+        elif boxes and mid - boxes[-1][2]["y2"] < 30 and abs(r["x"] - boxes[-1][2]["x"]) < 12:        # a long step on two lines
+            boxes[-1][0] += " " + r["t"]
+            boxes[-1][2] = r
+    return {"task": tid, "status": status, "goals": goals, **({} if frame is None else {"boxes": [b[:2] for b in boxes]})}
 
 
 def read_station(rows, items, stations):
@@ -165,7 +177,7 @@ def is_outpost(name, taken):
     """False for the names of other things on the map, also when cut off or misread:
     "CHAR" is Charlie 2, "GROUNI" is Ground Zero, "BAXCAMP" your base camp."""
     n = _plain(name)
-    return len(n) >= 4 and all(fuzz.ratio(n, k[:len(n)]) < 70 and fuzz.ratio(n, k) < 70 for k in [_plain(t) for t in taken if t] + ["basecamp"])
+    return len(n) >= 4 and not n.startswith("pickup") and all(fuzz.ratio(n, k[:len(n)]) < 70 and fuzz.ratio(n, k) < 70 for k in [_plain(t) for t in taken if t] + ["basecamp"])
 
 
 def read_outposts(frame, rows, scale, taken):

@@ -10,7 +10,7 @@ from math import hypot
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import build_data, capture, learn, live, share
+from . import build_data, capture, codes, learn, live, questmap, share, wiki
 from .corrections import correct
 from .readers import is_outpost
 from .team import Team
@@ -19,6 +19,7 @@ from .match import ItemMatcher, TaskMatcher
 from .paths import CODE, FROZEN, HOME as ROOT
 from .planner import Planner, shortest
 from .pvp import REPORTED
+from .places import sure
 from .quests import Details
 from .state import State
 from .towns import Towns
@@ -30,7 +31,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.10"
+VERSION = "1.11"
 
 
 class Helper:
@@ -47,6 +48,9 @@ class Helper:
         self.dwell, self.keys = {}, None
         self.watcher = Watcher(self.guide, self.state, TaskMatcher(self.guide["tasks"]), ItemMatcher(self.guide["items"]), root)
         self.advice = Advice(self.guide, self.watcher.finds.p)
+        g = self.watcher.track.live()
+        if not g or g["lost"]:                  # it was not running a moment ago: you may be anywhere by now
+            self.state.d["left"] = time.time()
         with self.state.lock:
             posts = self.state.d["outposts"]
             for name in list(posts):
@@ -56,8 +60,54 @@ class Helper:
                     posts[name] |= {"v": 2, "y": round(posts[name]["y"] - .2, 2)}
             self.state.one_name()
         self.updates = None
-        self.team = Team(self.state, self.guide, self.watcher.track.live, quests=self.open_quests, zones=self.open_zones)
+        self.team = Team(self.state, self.guide, self.here, quests=self.open_quests, zones=self.open_zones, order=self.watcher.telling)
+        self.watcher.mate_order, self.watcher.steps_of, self.watcher.quest_places = self.mate_order, self.steps_of, self.quest_places
+        self._places = (0, None, {})
+        self.progress = self.watcher.progress
         self.watcher.squad, self.team.told = self.team.marks, self.told
+
+    def steps_of(self, t):
+        d = self.details.load(t)
+        return d["spots"] + d["steps"] if d else self.guide["tasks"][t]["spots"]
+
+    def known(self, t):
+        """What is known about a quest, with the places of its door code as stops."""
+        d = self.details.load(t)
+        return d and dict(d, spots=codes.along(t, d["spots"]))
+
+    def quest_places(self):
+        """Where each quest of your faction has its mark on the in-game map."""
+        at, faction, out = self._places
+        if faction != self.state.d["faction"] or time.time() - at > 120:       # the details of all quests come in bit by bit
+            out = {}
+            for t, q in questmap.mine(self.guide["tasks"], self.state.d["faction"]).items():
+                d, m = self.details.load(t), q.get("mark")
+                out[t] = {"at": d and d.get("at") or m and [m["x"], m["y"]], "kind": q["type"], "spots": [(s["x"], s["y"]) for s in (d["spots"] if d else q["spots"])]}
+            self._places = (time.time(), self.state.d["faction"], out)
+        return out
+
+    def mate_order(self):
+        f = self.team.ordered()
+        a, b = (self.watcher.destination(n) for n in f[:2]) if f else (None, None)
+        return {"from": a, "to": b, "pickup": f[2], "mate": True} if a and b else None
+
+    def order(self):
+        """The helicopter on its way, for the page."""
+        o = self.watcher.coming()
+        return o and {"from": o["from"][0], "to": o["to"][0], "x": o["to"][1], "y": o["to"][2], "left": max(0, round(o["pickup"] - time.time())), "mate": bool(o.get("mate"))}
+
+    def placed(self):
+        """Where you are, or None from leaving a raid until something shows where you are in the next one."""
+        left, pos, g = self.state.d.get("left", 0), self.state.d["position"], self.watcher.track.live()
+        if self.watcher.away:
+            return None
+        if pos and pos["at"] > left:
+            return pos
+        return {"x": g["x"], "y": g["y"], "at": g["since"]} if g and not g["lost"] and g["since"] > left else None
+
+    def here(self):
+        """The moving dot, for this page and for your team."""
+        return self.watcher.track.live() if self.placed() else None
 
     def open_zones(self):
         with self.state.lock:
@@ -71,7 +121,7 @@ class Helper:
     def layers(self):
         """The parts of the map that never change while the helper runs."""
         g = self.guide
-        return {k: g[k] for k in ("lz", "regions", "top_loot", "hotspots", "doors", "key_guide", "photos")} | {"align": self.align, "pvp": REPORTED, "show3d": SHOW_3D,
+        return {k: g[k] for k in ("lz", "regions", "top_loot", "hotspots", "doors", "key_guide", "photos")} | {"howto": HOWTO.view()} | codes.view() | {"align": self.align, "pvp": REPORTED, "show3d": SHOW_3D,
             "sites": [dict(s, ready=s["ready"] and SHOW_3D) for s in self.towns.list() if SHOW_3D or not s["model"]]}
 
     def view(self):
@@ -79,7 +129,7 @@ class Helper:
         with st.lock:
             tasks = {t: st.status(t) for t in {**st.d["tasks"], **st.d["fixes"]}}
             seen = {t: v["at"] for t, v in st.d["tasks"].items()}
-            pos, fixes, faction = st.d["position"], dict(st.d["fixes"]), st.d["faction"]
+            pos, fixes, faction = self.placed(), dict(st.d["fixes"]), st.d["faction"]
         have = st.stock()
         with st.lock:
             self.planner.learn(st.d["places"], self.team.unlocked()[0])
@@ -93,8 +143,11 @@ class Helper:
         mates = {t for t, s in wants.items() if s == "active" and t in g["tasks"] and tasks.get(t) != "active"}
         live = [t for t in used | extra | mates if t in extra | mates or tasks[t] in ("active", "available", "seen")]
         self.details.want(live)
-        details = {t: d for t in live if (d := self.details.load(t))}
-        been = self.visited(pos)
+        details = {t: d for t in live if (d := self.known(t))}
+        for t in details:
+            if tasks.get(t) == "active" and t in codes.STOPS:
+                self.progress.codes(t, details[t]["spots"])
+        been = self.visited(pos, {t for t, s in tasks.items() if s in ("active", "off")})
         now = [f for f in fights if time.time() - f["last"] < 600]
         ask = self.asking()
         guests = {t: k for t, k in ask["add"].items() if tasks.get(t) != "active" and (t in mates if k == "mate" else tasks.get(t) == "available")}
@@ -123,13 +176,13 @@ class Helper:
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "unsure": st.d.get("jumped", 0) > st.d.get("tasks_read", 0) > 0, "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
-            "position": pos, "guess": w.track.guess(), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
+            "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
+            "position": pos, "guess": pos and w.track.guess(), "away": w.away, "order": self.order(), "steps": {t: {k: dict(v) for k, v in s.items()} for t, s in list(st.d["steps"].items())}, "left": st.d.get("left"), "tasks_read": st.d.get("tasks_read"), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
             "tasks": {t: dict(self.task(t, tasks.get(t, "theirs"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
             "keys": {k: g["keys"][k] for s in plan["stops"] for k in s["keys"]},
             "lz_team": self.team.unlocked(), "undo": len(self.before), "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
-            "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")},
+            "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")}, "howto": HOWTO.d.get("made"),
         }
 
 
@@ -169,6 +222,8 @@ class Helper:
     def told(self, x, y):
         """A teammate's map shows you here. Only news if yours was not looked at just now."""
         t, now = self.watcher.track, time.time()
+        if self.watcher.away:
+            return
         g = t.live()
         if g and (g.get("flying") or not g["lost"] and (now - g["since"] < 10 or g["off"] < 20)):
             return
@@ -262,7 +317,7 @@ class Helper:
 
     def add(self, tid, r, mine, trip, left):
         a, status = self.asking(), self.state.status(tid)
-        goals = self.planner.places(tid, left, {tid: d} if (d := self.details.load(tid)) else {}, self.state.d["position"])
+        goals = self.planner.places(tid, left, {tid: d} if (d := self.known(tid)) else {}, self.state.d["position"])
         if not goals:
             raise ValueError
         near = lambda s, g: hypot(s["x"] - g["x"], s["y"] - g["y"])
@@ -307,20 +362,42 @@ class Helper:
             self.state.d["asked"] = {"add": {}, "no": {}}
             self.plan_key = None
 
-    def visited(self, pos):
-        """Stops you have stood at for a while lately, so the trip moves on by itself."""
+    def visited(self, pos, active=()):
+        """Stops that are done, so the trip moves on by itself. With steps of your own quests that
+        is when all of them are finished (see progress.py), otherwise when you stood there for a while."""
         now, been = time.time(), self.state.d.setdefault("been", {})
         for k in [k for k, t in been.items() if now - t > 4 * 3600]:
             del been[k]
         g = self.watcher.track.live()
-        if self.plan and g and not g["lost"] and g["off"] <= 40:
-            for p in (p for t in self.plan["stops"] for p in t["route"]):
-                k = f"{p['x']:.2f},{p['y']:.2f}"
+        sure = g and not g["lost"] and g["off"] <= 40 and not g.get("flying")
+        self.progress.keep(active)
+        key = lambda p: f"{p['x']:.2f},{p['y']:.2f}"
+        points, goals = {}, {}
+        for t in self.plan["stops"] if self.plan else ():
+            mine = [h for u in [t, *t["then"]] for h in u["goals"] if h["kind"] == "goal" and h["task"] in active]
+            goals |= {(h["task"], h["text"], key(h)): h for h in mine}
+            for p in t["route"]:
+                points.setdefault(key(p), (p, []))[1].extend(h for h in mine if h["task"] in p["tasks"] and h.get("n") in (p.get("ns") or {}).get(h["task"], (h.get("n"),)) and hypot(h["x"] - p["x"], h["y"] - p["y"]) < .8)
+        for k, (p, own) in points.items():
+            if own and k in been:               # from an older version
+                for h in own:
+                    self.progress.how(h) or self.progress.mark(h, "left", been[k])      # only asks you
+                del been[k]
+        if sure:
+            self.progress.walk(list(goals.values()), g, now)
+        elif g and g.get("flying"):
+            self.progress.visit.clear()         # flying off says nothing about a step
+        done = {key(h) for h in goals.values() if self.progress.done(h)} - set(points)
+        done |= {k for k, (_, own) in points.items() if own and all(self.progress.done(h) for h in own)}
+        if sure:
+            for k, (p, own) in points.items():
+                if own:
+                    continue
                 if hypot(p["x"] - g["x"], p["y"] - g["y"]) * 97.5 > (60 if p["rough"] else max(20, g["off"])):
                     self.dwell.pop(k, None)
                 elif now - self.dwell.setdefault(k, now) > 20:
                     been[k] = now
-        return set(been)
+        return set(been) | done
 
     def looking(self):
         """What you are looking at right now, and whether it is worth taking."""
@@ -343,6 +420,8 @@ class Helper:
             t["spots"], t["steps"] = extra["spots"] or t["spots"], extra["steps"]       # steps: the ones without a place
             t["hunts"] = [] if t["spots"] else self.planner.hunts(tid, extra)
             t["ways"] = {i["slug"]: {"loose": i["loose"], "enemies": i["enemies"]} for i in extra["items"]}
+        named = HOWTO.cells(tid)
+        t["spots"] = [dict(s, sure=sure(s, named)) for s in t["spots"]]
         c = self.planner.centre.get(t["region"])
         if c and t["region"] != "Hideout" and not t["spots"] and not t.get("hunts"):
             t["about"] = {"x": c["x"], "y": c["y"]}         # the source gives no place: only the region is sure
@@ -389,6 +468,7 @@ class Handle:
             new.watcher.start()
 
 
+HOWTO = wiki.Howto()
 CLOSE = {}
 
 
@@ -470,16 +550,16 @@ def handler(helper, port=PORT):
             if self.path.split("?")[0] == "/live/now.jpg" and (live.HOME / "now.jpg").is_file():
                 return self.send((live.HOME / "now.jpg").read_bytes(), "image/jpeg")
             if self.path == "/me":
-                return self.send(json.dumps({"me": helper.watcher.track.live(), "look": helper.looking(), "team": helper.team.view()}).encode(), "application/json")
+                return self.send(json.dumps({"me": helper.here(), "order": helper.order(), "look": helper.looking(), "team": helper.team.view()}).encode(), "application/json")
             if self.path == "/layers":
                 return self.send(json.dumps(helper.layers()).encode(), "application/json")
             m = re.fullmatch(r"/(close|wide)/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)(?:_(\d(?:\.\d{1,2})?))?", self.path)
             if m:
                 return self.send(close_up(float(m[2]), float(m[3]), helper.align, m[1] == "wide", float(m[4] or 0)), "image/jpeg", cache="max-age=86400")
-            m = re.fullmatch(r"/photo/([\w-]+\.(?:png|webp|jpg))", self.path)
-            if m and (f := ROOT / "data" / "photos" / m[1]).is_file():
-                kind = {"png": "png", "webp": "webp", "jpg": "jpeg"}[f.suffix[1:]]
-                return self.send(f.read_bytes(), f"image/{kind}", cache="max-age=86400")
+            m = re.fullmatch(r"/photo/([\w-]+\.(?:png|webp|jpg))(?:\?\d)?", self.path)
+            if m and (f := HOWTO.picture(m[1])):
+                b = f.read_bytes()
+                return self.send(b, f"image/{wiki.kind(b) or 'jpeg'}", cache="max-age=86400")
             m = re.fullmatch(r"/tile/(\d_\d)|/icon/([a-z0-9-]+)|/find/([a-z0-9-]+)", unquote(self.path))
             if m and m[3]:
                 return self.send(json.dumps(helper.planner.where(m[3])).encode(), "application/json")
@@ -491,7 +571,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
@@ -526,6 +606,12 @@ def handler(helper, port=PORT):
                     return self.send(b"{}", "application/json")
                 if self.path == "/undo":
                     helper.undo()
+                    return self.send(b"{}", "application/json")
+                if self.path == "/step":
+                    h = {"task": d["task"], "text": str(d["text"])[:400]}
+                    if h["task"] not in helper.guide["tasks"]:
+                        raise ValueError
+                    helper.progress.mark(h, "you") if d["done"] else helper.progress.clear(h)
                     return self.send(b"{}", "application/json")
                 if self.path == "/pick":
                     helper.choose(int(d["i"]), d["region"])
@@ -649,6 +735,7 @@ def open_up(args):
         helper.watcher.start()
         helper.now.updates = Updates(helper, VERSION)
         helper.updates.start()
+    threading.Thread(target=HOWTO.run, args=(helper,), daemon=True).start()
     if not (ROOT / "data" / "pictures.done").exists():
         def rest():
             try:

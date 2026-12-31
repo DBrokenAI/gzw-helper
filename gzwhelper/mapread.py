@@ -141,6 +141,48 @@ def find_arrow(frame):
     return greens(frame)[:2]
 
 
+# The box with a tick the map puts on a step you finished: # white, + its grey edge, . black.
+TICK = """################
+#++++++++++++++#
+#+...........+##
+#+..........+###
+#+.........+####
+#+........+###+#
+#+#......+###.+#
+####....+###..+#
+#+###..+###...+#
+#+.#######....+#
+#+..#####.....+#
+#+...###......+#
+#+....#.......+#
+#+............+#
+#++++++++++++++#
+################"""
+VENDORS = (((70, 150, 120), (82, 255, 255)), ((100, 200, 170), (108, 255, 255)), ((24, 150, 150), (29, 255, 255)), ((172, 120, 150), (179, 255, 255)),
+           ((10, 170, 170), (18, 255, 255)), ((120, 80, 120), (160, 255, 255)))
+
+
+def task_marks(frame):
+    """What the map says about your quests, in pixels: ([steps with a tick], [steps still to do])."""
+    y0, y1, x0, x1 = MAP_BOX
+    img = frame[y0:y1, x0:x1]
+    free = lambda x, y: not any(a < y < b and c < x < d for a, b, c, d in PANELS)
+    box = np.array([[{"#": 187, "+": 137, ".": 0}[c] for c in row] for row in TICK.split("\n")], np.uint8)
+    hit = cv2.matchTemplate(img.max(axis=2), box, cv2.TM_CCOEFF_NORMED)
+    done = []
+    for y, x in sorted(zip(*np.where(hit > .85)), key=lambda p: -hit[p]):
+        cx, cy = float(x + x0 + 7.5), float(y + y0 + 7.5)
+        if free(cx, cy) and all(abs(cx - a) + abs(cy - b) > 12 for a, b in done):
+            done.append((cx, cy))
+    hsv, todo = cv2.cvtColor(img, cv2.COLOR_BGR2HSV), []
+    for lo, hi in VENDORS:
+        n, _, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(cv2.inRange(hsv, lo, hi), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)))
+        for x, y, w, h, area in st[1:]:
+            if 22 <= w <= 32 and 22 <= h <= 32 and abs(w - h) <= 4 and area > .55 * w * h and free(x + w / 2 + x0, y + h / 2 + y0):
+                todo.append((float(x + w / 2 + x0), float(y + h / 2 + y0)))
+    return done, todo
+
+
 def places(points, scale):
     """Pixels on the map picture as cells, without what cannot be on the map."""
     out = [(round(scale["ax"] * x + scale["bx"], 2), round(scale["ay"] * y + scale["by"], 2)) for x, y in points] if scale else []
@@ -165,19 +207,32 @@ def find_heli(frame, scale):
     return (round(x, 2), round(y, 2)) if 60 < x < 280 and 80 < y < 200 else None
 
 
-def read_flight(ocr, frame):
-    """Your own line in the Faction Air Traffic list: (destination, seconds left),
-    or None unless that helicopter is on its way there with passengers. An empty
-    one flying home can cover your arrow, so the icon alone proves nothing."""
-    y0, y1, x0, x1 = PANELS[1][0], PANELS[1][1], 84, 140
-    mine = _lime(frame[y0:y1, x0:x1])
+AIR = (865, 1360, 84, 410)          # the Faction Air Traffic list
+
+
+def read_air(ocr, part):
+    """Your own line in the Faction Air Traffic list, from that part of the map:
+    None without one, else {"pickup", "to", "left", "on"}. on: it flies to the
+    destination with passengers; else it is still on its way to pick you up."""
+    mine = _lime(part[:, :56])
     if len(mine) != 1:
         return None
-    top = mine[0][1] + y0
-    rows = [t for t, _, score in ocr(cv2.resize(frame[top - 14:top + 50, 136:410], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)) if score > .6]
-    left = next((m for t in rows if (m := re.search(r"at destination\D*(\d+):(\d\d)", t, re.I))), None)
-    to = next((m[1] for t in rows if (m := re.search(r"^destination:?\s*(.+)", t.strip(), re.I))), None)
-    return (to.strip(), int(left[1]) * 60 + int(left[2])) if left and to else None
+    top = max(mine[0][1] - 14, 0)
+    rows = [t.strip() for t, _, score in ocr(cv2.resize(part[top:mine[0][1] + 50, 52:], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)) if score > .6]
+    find = lambda what: next((m for t in rows if (m := re.search(what, t, re.I))), None)
+    time = lambda m: int(m[1]) * 60 + int(m[2]) if m and m[1] else None
+    to, pick = find(r"^destination:?\s*(.+)"), find(r"^pick-?\s?up:?\s*(.+)")
+    there, here = find(r"at destination\D*(\d+):(\d\d)"), find(r"at pick-?\s?up(?:\D*(\d+):(\d\d))?")
+    return {"pickup": pick and pick[1].strip(), "to": to and to[1].strip(), "left": time(there) if there else time(here) or 0, "on": bool(there), "waits": bool(here)}
+
+
+def read_flight(ocr, frame):
+    """(destination, seconds left) of your own helicopter, or None unless it is on
+    its way there with passengers. An empty one flying home can cover your arrow,
+    so the icon alone proves nothing."""
+    y0, y1, x0, x1 = AIR
+    a = read_air(ocr, frame[y0:y1, x0:x1])
+    return (a["to"], a["left"]) if a and a["on"] and a["to"] else None
 
 
 def read_map(ocr, frame):

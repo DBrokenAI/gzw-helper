@@ -131,15 +131,15 @@ class Tracker:
         self.fixed, self.extra = (x, y, now), 0
         return new
 
-    def fly(self, x, y, now, left, to):
+    def fly(self, x, y, now, left, to, guess=False):
         """You are in a helicopter at x, y that lands in `left` seconds. `to` is
-        (name, x, y), or None if that place is not known."""
+        (name, x, y), or None if that place is not known. guess: worked out, not read off your map."""
         with self.lock:
             heading, last, seen = self.heading, self.last, getattr(self, "seen", now)
             self.clear()
             self.heading, self.last, self.seen = heading, last, seen
             self.fixed, self.extra, self.landed = (x, y, now), 60, None
-            self.flight = {"x": x, "y": y, "at": now, "end": now + max(left, 1), "to": to}
+            self.flight = {"x": x, "y": y, "at": now, "end": now + max(left, 1), "to": to, "guess": guess}
 
     def _air(self, now):
         """Lands you when the flight's time is up."""
@@ -150,7 +150,7 @@ class Tracker:
             self.heading, self.last, self.seen = heading, last, seen
             if f["to"]:
                 self.landed = f["to"][1:]
-                self.fixed, self.extra = (*self.landed, f["end"] + 2), 30       # a moment to get out
+                self.fixed, self.extra = (*self.landed, f["end"] + 2), 60 if f["guess"] else 30       # a moment to get out
             else:
                 self.fixed, self.extra, self.blind = (f["x"], f["y"], f["end"]), 60, 999     # somewhere else by now
 
@@ -193,8 +193,8 @@ class Tracker:
             if to:
                 part = 1 - to_go(f["end"] - now) / to_go(f["end"] - f["at"])
                 x, y = x + (to[1] - x) * part, y + (to[2] - y) * part
-            return {"x": round(x, 4), "y": round(y, 4), "off": 80, "walked": 0, "since": f["end"], "heading": self.heading and round(self.heading, 1), "lost": False,
-                    "flying": {"to": to and to[0], "x": to and to[1], "y": to and to[2], "left": max(0, round(f["end"] - now))}}
+            return {"x": round(x, 4), "y": round(y, 4), "off": 300 if f["guess"] else 80, "walked": 0, "since": f["end"], "heading": self.heading and round(self.heading, 1), "lost": False,
+                    "flying": {"to": to and to[0], "x": to and to[1], "y": to and to[2], "guess": f["guess"], "left": max(0, round(f["end"] - now))}}
 
     def _guess(self):
         if not self.fixed:

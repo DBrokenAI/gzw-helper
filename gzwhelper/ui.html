@@ -70,7 +70,15 @@ h2:first-child{margin-top:0}
 .task h3{font:600 16.5px/1.25 var(--head)}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .task .meta{color:var(--dim);font-size:13px;margin-top:2px}
+.warn.did{display:grid;grid-template-columns:auto 1fr;align-items:start}.warn.did .acts{grid-column:2;margin:8px 0 0}
 .goals{margin-top:10px;display:grid;gap:2px}
+.how{margin:2px 0 12px;padding:2px 0 2px 12px;border-left:2px solid #ffab2e55;font-size:15px;line-height:1.45;color:var(--soft)}.how p{margin:4px 0;white-space:pre-line}.how>b{display:block;color:var(--text);font:600 15px/1.35 var(--head);margin-top:6px}
+.how .pics{margin-top:8px}.how .pic,.lockd .pic{height:auto;display:flex;flex-direction:column;background:#0d110c}.how .pic:first-child,.how .pic:nth-child(even):last-child,.lockd .pic:first-child,.lockd .pic:nth-child(even):last-child{height:auto}
+.how .pic img,.lockd .pic img{position:static;height:auto;aspect-ratio:16/9}.how .pic span,.lockd .pic span{position:static;background:none;padding:6px 9px 8px;font-size:14px;text-align:left}
+.getit{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;width:100%;text-align:left;margin:6px 0;padding:8px 10px;border:0;border-radius:8px;background:#0d110c;color:var(--text);font:inherit;cursor:pointer}.getit:hover{background:#1a2016}.getit b{display:block;font-weight:600}.getit small{color:var(--soft);font-size:13.5px}
+.lockd{margin:10px 0;padding:10px 12px;border-radius:10px;background:#f3ead20d;box-shadow:inset 0 0 0 1px #f3ead22e;font-size:15px;line-height:1.45;color:var(--soft)}.lockd h4{display:flex;gap:8px;align-items:center;margin:0;font:600 16px/1.3 var(--head);color:var(--key)}.lockd h4 span{margin-left:auto;font-size:13.5px;color:var(--dim)}.lockd h4 span.good{color:var(--good,#8fe08a)}.lockd p{margin:4px 0}.lockd p b{color:var(--text)}.lockd .btn{margin-top:8px}
+#card .todo li .how{flex:1 0 100%;grid-column:1/-1;min-width:0;margin-left:4px}#card .todo li:has(.how){flex-wrap:wrap}#card .todo li .how .pic{display:flex;width:100%;padding:0;text-decoration:none}#card .todo li .how .pic span{text-decoration:none;color:var(--text)}
+.leg .lk{display:flex;gap:6px;align-items:center;color:var(--key)}
 .goals button,.goals li>span{display:grid;grid-template-columns:18px 1fr auto;gap:8px;width:100%;font-size:16px;line-height:1.4;padding:7px 6px;margin:0 -6px;border-radius:6px;color:var(--soft)}
 .goals button:hover{background:var(--hover);color:var(--text)}
 .goals svg{margin-top:3px;color:var(--go)}
@@ -159,6 +167,7 @@ canvas.hit{cursor:pointer}canvas.drag{cursor:grabbing}
 #view{right:70px;bottom:14px;display:flex;padding:4px;gap:2px}
 #view button{padding:0 14px;height:38px;border-radius:6px;font:600 14px var(--head);color:var(--soft)}
 #view button:hover{background:var(--hover);color:var(--text)}
+#view .rt{display:flex;align-items:center;gap:7px;margin-right:4px;border-right:1px solid #ffffff1f;border-radius:6px 0 0 6px}
 #view button[aria-pressed=true]{background:var(--raise);color:var(--go)}
 #finding{left:50%;transform:translateX(-50%);bottom:14px;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;max-width:min(560px,calc(100% - 480px));font-size:14px}
 #finding b{color:var(--find)}
@@ -173,7 +182,11 @@ canvas.hit{cursor:pointer}canvas.drag{cursor:grabbing}
 #card li svg{margin-top:3px}
 #card .acts{display:flex;gap:7px;margin-top:13px}
 #tip{pointer-events:none;padding:6px 10px;font-size:13px;max-width:260px;border-radius:6px}
-#tip b{display:block;font:600 14px var(--head)}#tip span{color:var(--soft)}
+#tip b{display:block;font:600 14px var(--head)}#tip span{color:var(--soft);white-space:pre-line}#tip{max-width:330px}
+#card .todo{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}#card .todo h4{margin:0;font:600 17px/1.25 var(--head);color:var(--go);display:flex;justify-content:space-between;gap:10px}#card .todo h4 small{font:500 13px var(--body);color:var(--dim);white-space:nowrap}
+#card .todo ol{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px}#card .todo li{display:flex;align-items:flex-start;gap:12px}#card .todo li.did button>span{opacity:.75}#card .todo li small.ok{color:var(--you)}#card .todo li button{display:grid;grid-template-columns:22px 1fr;gap:8px;width:100%;padding:6px;margin:0 -6px;border-radius:7px;font-size:16px;line-height:1.4}#card .todo li button:hover{background:var(--hover)}#card .todo li button.mark{display:block;width:auto;flex:none;margin:4px 0 0;padding:4px 10px;background:var(--hover);color:var(--soft);font-size:13.5px}#card .todo li button.mark:hover{color:var(--text)}
+#card .todo li i{font:700 15px/1.5 var(--head);color:var(--go);font-style:normal}#card .todo li small{display:block;color:var(--dim);font-size:13px}#card .need{display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--soft);font-size:14.5px}#card .todo>.btn{margin-top:11px}
+.leg span.do{display:block;color:var(--text);margin-top:2px}
 
 /* ---- the look: field tablet, one amber accent, depth from light not from boxes */
 :root{--topo:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='160' fill='none' stroke='%238fa57e' stroke-opacity='.13' stroke-width='1.3'%3E%3Cpath d='M0 22C90 -12 150 52 240 16S400 -8 480 22'/%3E%3Cpath d='M0 46C104 12 136 76 240 40S414 16 480 46'/%3E%3Cpath d='M0 70C116 36 124 100 240 64S426 40 480 70'/%3E%3Cpath d='M0 96C100 62 140 126 240 90S410 66 480 96'/%3E%3Cpath d='M0 122C82 88 158 152 240 116S392 92 480 122'/%3E%3Cpath d='M0 148C94 114 146 178 240 142S404 118 480 148'/%3E%3C/svg%3E");--rise:inset 0 1px 0 #ffffff0d,0 1px 2px #0006}
@@ -191,6 +204,7 @@ aside{background:linear-gradient(90deg,#141811,#10130e);box-shadow:6px 0 24px #0
 .fold:hover{background:#ffffff0a}
 .fold .chip{width:34px;height:34px;display:grid;place-items:center;border-radius:9px}
 .fold b{display:block;font:600 16px/1.25 var(--head)}
+.goals small.sure{display:block;color:var(--dim);font-size:13px;line-height:1.35}.goals small.sure.ok{color:var(--you)}.goals small.sure.warnt{color:var(--go)}
 .fold small{display:block;color:var(--soft);font-size:13px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fold>span:nth-child(2){min-width:0}
 .fold>svg:last-child{color:var(--dim);transition:transform .15s}.fold[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}
@@ -282,6 +296,24 @@ main::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;b
 #w-video{flex:1;min-height:0;width:100%;background:#000;object-fit:contain}#w-how{padding:6px 18px 18px}#w-how ol{margin:0 0 14px;padding-left:20px;display:grid;gap:5px;color:var(--soft)}#w-said{margin-top:10px;color:var(--go);font-size:13.5px}#w-said:empty{display:none}
 #news{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:12px;padding:10px 10px 10px 18px;border-radius:12px;background:#1b2017;box-shadow:0 0 0 1px var(--go),0 10px 30px #000a}
 .tag.open{background:#3ee57720;color:var(--you)}.tag.lost{background:#ff425726;color:#ffb3bb}.tags{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+/* ---- not in a raid: the next one at a glance, instead of the last one's map */
+aside{grid-area:2/1}main{grid-area:2/2}
+#home{grid-area:2/1/3/3;z-index:3;overflow-y:auto;background:var(--topo) center/480px,#10130e;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+#home .wrap{max-width:1320px;margin:0 auto;padding:22px 26px 40px;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:26px;align-items:start}
+#home .top1{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}#home .top1 b{display:block;font:600 21px/1.25 var(--head)}#home .top1 span{color:var(--soft)}
+#home .hero{margin:0;min-height:290px;border-radius:16px;padding:22px 24px 8px;box-shadow:var(--rise)}#home .hero h1{font-size:46px}#home .hero .lead{font-size:16px}#home .hero .sub{font-size:16px}#home .hero .stats b{font-size:26px}
+#home .acts .btn{font-size:16px;padding:11px 18px}#home h2{margin:26px 0 12px}#home .rest h2:first-child{margin-top:0}
+#home .stops{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+#home .stop{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;background:linear-gradient(#1f251b,#191e16);box-shadow:var(--rise);text-align:left;min-width:0}#home button.stop:hover{box-shadow:0 0 0 2px var(--go)}
+#home .see{position:relative;height:140px;background:#1b2117}#home .see img{width:100%;height:100%;object-fit:cover;display:block}
+#home .see i{position:absolute;left:10px;top:10px;min-width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(#ffc262,#f79a17);color:#1d1300;font:700 17px var(--head);font-style:normal;box-shadow:0 0 0 3px #12160fcc}#home .fly .see i{background:var(--you);border-radius:10px}
+#home .post .see i{background:#ff5a55;border-radius:10px}
+#home .txt{padding:12px 14px 14px}#home .txt b{display:block;font:600 17px/1.25 var(--head)}#home .txt span{display:block;color:var(--soft);font-size:14px;margin-top:4px}
+#home .btn.wide{margin-top:14px}
+#home .rest{background:linear-gradient(#1a2017,#151a12);border-radius:16px;padding:20px;box-shadow:var(--rise)}
+#home .line[aria-pressed=true]{background:#ffab2e1f;box-shadow:inset 0 0 0 1.5px var(--go)}#home .line .no{color:var(--go)}
+body.home #show{position:fixed;inset:24px}body.home #watch{z-index:6}
+@media (max-width:1050px){#home .wrap{grid-template-columns:minmax(0,1fr)}}
 [hidden]{display:none!important}
 @media (max-width:1700px){header{grid-template-columns:minmax(0,1fr) auto}#tabs{grid-column:1/-1;grid-row:2;justify-content:center;height:60px}.h-side{height:46px}}
 @media (max-width:1150px){#layers em{display:none}#layers button{padding:7px 8px}}
@@ -312,6 +344,7 @@ main::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;b
   </div>
   <div id="tip" class="float" hidden></div>
 </main>
+<section id="home" aria-label="Your next raid" hidden></section>
 <div id="news" role="status" hidden></div>
 <div id="big" hidden></div>
 <script src="/lib/icons.js"></script>
@@ -407,11 +440,83 @@ function editor(s){
     ...(skipped.length?[el('h4','','Skipped'),el('ol','',...skipped.map(p=>el('li','',el('i','','–'),el('div','',el('b','',namesOf(p)),el('small','','Cell '+cell(p))),el('div','do',button('',()=>change({do:'back',x:p.x,y:p.y},namesOf(p)+' is back on your trip.'),'Put back')))))]:[]),
     ...(can.length?[el('h4','','Add a quest'),el('ol','',...few2.map(([id,d])=>el('li','',el('i','','+'),(()=>{const b=button('what',()=>go(spots(id)[0],2.2),el('b','',S.tasks[id].name),el('small','',(guess(S.tasks[id])?'Found anywhere, a good place to look is ':'')+far(d)+' from your route'+(S.tasks[id].status==='theirs'?', your teammate\u2019s':S.tasks[id].status==='available'?', not accepted yet':'')));return b})(),el('div','do',button('',()=>addTo(id),'Add'))))),
       can.length>4?button('text',()=>{moreAdd=!moreAdd;side()},moreAdd?'Show fewer':'Show all '+can.length):null]:[]))}
+// What you have to do at a stop, in the game's own words: each step belongs to the nearest stop of its quest.
+function doAt(s,p,id){if(p.ns?.[id]){const l=spotsOf(S.tasks[id]).filter(g=>p.ns[id].includes(g.n)&&gap(p,g)<.8);if(l.length)return l}const t=S.tasks[id],mine=s.route.filter(r=>r.tasks.includes(id)),near=g=>mine.reduce((a,r)=>gap(r,g)<gap(a,g)?r:a,mine[0]);
+  let l=[s,...(s.then||[])].flatMap(q=>q.goals).filter(g=>g.task===id&&g.text&&near(g)===p);if(!l.length)l=spotsOf(t).filter(g=>g.text&&gap(g,p)<1.2);
+  l=l.slice().sort((a,b)=>(a.n||0)-(b.n||0));const ns=l.map(g=>g.n).filter(Boolean),end=Math.max(...ns),placed=new Set(spotsOf(t).map(g=>g.n));
+  // A step without a place of its own comes right after the one before it.
+  if(ns.length)for(const q of t.steps||[]){let k=q.n-1;while(k>0&&!placed.has(k))k--;if(ns.includes(k)&&q.n>k)l.push(q)}
+  const seen=new Set();l=l.sort((a,b)=>(a.n||0)-(b.n||0)).filter(g=>!seen.has(g.text)&&seen.add(g.text));
+  return l.length?l:[{text:t.goals[0]||t.summary}]}
+// Is a step finished, and how does the helper know? The game's own word, a guess after you left the place, or you said so.
+const plainT=t=>t.toLowerCase().replace(/[^a-z0-9]/g,''),HOW={map:'Ticked on your in-game map',tasks:'Ticked in your Tasks',notice:'The game said so',you:'You said so',reach:'You got there',after:'Not needed any more, you are past that door',left:'You were there'};
+const doneHow=(id,g)=>{const m=S.steps?.[id],h=m&&(m[plainT(g.text)]||(g.x!=null&&m[plainT(g.text)+'@'+g.x.toFixed(2)+','+g.y.toFixed(2)]))||null;return h&&h.how!=='left'?h:null};
+// How sure a place is, in words. The mark on the game's own map is only the general place of a quest.
+const SURE={checked:['ok','Checked: the game data and the wiki agree'],one:['','Exact spot from the game data'],wiki:['','Looked up on the wiki, the game data gives no exact place'],twin:['ok','Exact spot, from another quest for the same thing'],area:['','Somewhere in this area'],mark:['warnt','Only the general mark of this quest. The exact place is not known']};
+const sureOf=g=>g.kind==='hunt'||g.kind==='area'||!SURE[g.sure]?null:el('small','sure '+SURE[g.sure][0],SURE[g.sure][1]);
+// Your list is only as fresh as the last time the helper saw it.
+const doubt=t=>t.status!=='active'?'':t.at&&S.now-t.at>8*3600?'last seen '+Math.round((S.now-t.at)/3600)+' hours ago':'';
+const openAt=(s,p,id)=>{const l=doAt(s,p,id),o=l.filter(g=>!doneHow(id,g));return o.length?o:l};
+async function setStep(id,g,done){await tell('/step',{task:id,text:g.text,done});drawn='';await poll()}
+// One question at a time, about the last place you left. Until the game says so, or you do, the step stays on your route.
+function didYou(){const now=Date.now()/1000;let best=null;for(const [id,m] of Object.entries(S.steps||{}))if(S.tasks[id]?.status==='active')for(const [k,v] of Object.entries(m))if(v.how==='left'&&now-v.at<900&&(!best||v.at>best.v.at)){const g=spotsOf(S.tasks[id]).find(g=>g.x!=null&&plainT(g.text)+'@'+g.x.toFixed(2)+','+g.y.toFixed(2)===k);if(g)best={id,g,v}}
+  if(!best)return null;const {id,g}=best;return el('div','warn did',svg('task',17),el('span','',el('b','','Did you finish this? '),g.text+' ('+S.tasks[id].name+'). It stays on your route until you say yes or the game does.'),el('div','acts',button('btn',()=>setStep(id,g,true),svg('check',14),'Yes'),button('btn',()=>setStep(id,g,false),'Not yet')))}
+// The next steps of the same quest at other places.
+const later=(s,p,id)=>{const here=doAt(s,p,id),last=Math.max(0,...here.map(g=>g.n||0)),gone=s.route.filter(r=>r.been&&r.tasks.includes(id));return spotsOf(S.tasks[id]).filter(g=>g.n&&!doneHow(id,g)&&!here.some(h=>h.text===g.text&&h.n===g.n)&&gap(g,p)>=.8&&!gone.some(r=>gap(r,g)<.8)).sort((a,b)=>(a.n<last)-(b.n<last)||a.n-b.n).slice(0,3)};
+const area=g=>g.exact===false&&g.x!=null&&!g.boxes;
+const needs=id=>{const t=S.tasks[id];return[...t.hand.map(h=>['bag','Bring back '+h.n+' × '+h.name]),...t.keys.filter(k=>L.key_guide[k]).map(k=>['key',L.key_guide[k].name+(S.have[L.key_guide[k].item]>0?' (you have it)':' (you do not have it)')])]};
+const wrap2=(t,n=34,rows=2)=>{const out=[''];for(const w of t.split(' ')){if((out.at(-1)+' '+w).trim().length>n&&out.at(-1)){if(out.length===rows){out[rows-1]+='…';return out}out.push(w)}else out[out.length-1]=(out.at(-1)+' '+w).trim()}return out};
 // A stop you clicked on the map.
-function openStop(p,i){const s=picked(),n=ahead(s).length;sel={x:p.x,y:p.y};if(!canEdit(s)||p.been)return openTask(p.tasks[0]);
-  open('Stop '+(i+1),'Cell '+cell(p)+(S.position?', '+far(gap(S.position,p))+' '+wayTo(S.position,p)+' of you':''),[],[i?button('btn main',()=>{shut();reorder(s,i,0)},'Go here first'):null,n>1?button('btn',()=>{shut();skip(p)},svg('close',13),'Skip this stop'):null,button('btn',()=>{shut();editing=true;tab='trip';side();$('side').querySelector('.edit')?.scrollIntoView({block:'center'})},'Change route')].filter(Boolean));
-  $('card').querySelector('.sub').after(el('ul','goals',...p.tasks.map(id=>el('li','',button('',()=>show(id,spotsOf(S.tasks[id]).find(g=>gap(g,p)<.8)),svg('task',16),el('span','',S.tasks[id].name),el('span','cell','Look'))))));draw()}
+function openStop(p,i){const s=picked(),n=ahead(s).length,can=canEdit(s)&&!p.been;sel={x:p.x,y:p.y};
+  open('Stop '+(i+1),'Cell '+cell(p)+(S.position?', '+far(gap(S.position,p))+' '+wayTo(S.position,p)+' of you':''),[],!can?[]:[i?button('btn main',()=>{shut();reorder(s,i,0)},'Go here first'):null,n>1?button('btn',()=>{shut();skip(p)},svg('close',13),'Skip this stop'):null,button('btn',()=>{shut();editing=true;tab='trip';side();$('side').querySelector('.edit')?.scrollIntoView({block:'center'})},'Change route')].filter(Boolean));
+  $('card').querySelector('.sub').after(...p.tasks.map(id=>{const t=S.tasks[id],l=doAt(s,p,id),at0=l.find(g=>g.x!=null),pics=taskPics(id,l.filter(g=>g.x!=null)),d=el('div','todo',el('h4','',t.name,el('small','','for '+t.vendor)),
+      el('ol','',...l.map((g,j)=>{const b=button('',()=>g.x!=null?show(id,g):show(id),el('i','',l.length>1?j+1:'•'),el('span','',g.text,area(g)?el('small','','Somewhere in the circle, the game gives no exact spot'+(g.old?'. Older guides name cell '+Math.floor(g.old[0])+', '+Math.floor(g.old[1]):'')):null));const h=doneHow(id,g),mine=t.status==='active'&&g.text!==t.summary;if(h){b.firstChild.replaceChildren(svg('check',15));b.lastChild.append(el('small','ok',HOW[h.how]))}return el('li',h?'did':'',b,mine?button('mark',async()=>{await setStep(id,g,!h);const q=picked()?.route.find(r=>gap(r,p)<.8);if(q)openStop(q,Math.max(0,ahead(picked()).indexOf(q)))},h?'Not yet':'Done'):null,...howTo(id,partsOf(id,g.text),g.text))})),
+      ...later(s,p,id).map(g=>{const b=button('need',()=>go(g,2.6),svg('route',15),'Next, '+far(gap(g,p))+' '+wayTo(p,g)+': '+g.text);return b}),
+      ...needs(id).filter(([c])=>c!=='key').map(([c,x])=>el('p','need',svg(c,15),x)),...locks(id),...restOf(id),button('btn',()=>show(id,at0),svg('find',15),'Pictures and all steps'));if(pics)d.querySelector('ol').after(pics);return d}));draw()}
 function openTrip(o){const ids=[o,...o.then].flatMap(all).filter((t,i,a)=>a.indexOf(t)===i);sel=null;peek=stopKey(o);open('Trip to '+region(o.region),ahead(o).length+' stops, land at '+o.lz.name+(o.from_you?', '+far(o.from_you.cells)+' from you':''),ids.slice(0,8).map(t=>row('task','var(--go)',S.tasks[t].name)),[button('btn main',()=>{peek=null;shut();editing=false;takeTrip(o)},svg('route',15),'Go on this trip')]);draw()}
+
+// ---------------------------------------------------------------- not in a raid
+// While you are in the main menu or the game is closed, the Now tab shows the next raid at a glance. The map is one click away.
+let homeOff=false,wasAway=null;
+const atHome=()=>!!S?.away&&tab==='trip'&&!homeOff;
+const walkOf=o=>ahead(o).reduce((t,p)=>t+p.cells,0)+o.out.cells+(o.back?.take?o.back.cells:0);
+const toMap=()=>{homeOff=true;moved=false;side();controls();frame('trip')};
+function home(){
+  if(S.away!==wasAway){if(!wasAway||!S.away)homeOff=false;if(!S.away&&wasAway){moved=false;hideShow();finding=null;sel=null;$('finding').hidden=$('card').hidden=true;if(mode==='follow')mode='trip'}wasAway=S.away}
+  const box=$('home'),is=atHome();document.body.classList.toggle('home',is);box.hidden=!is;if(!is)return;
+  const s=picked(),top=box.scrollTop,wrap=el('div','wrap'),line=(i,c,t,sub,end,act)=>{const e=act?button('line',act):el('div','line');e.append(chip(i,c),el('span','',el('b','',t),sub?el('small','',sub):null),end||'');return e};
+  wrap.append(el('div','top1',el('div','',el('b','',S.away==='menu'?'You are in the main menu':'The game is not open'),el('span','',s?'This is your next raid. The live map opens by itself once you are in.':'The live map opens by itself once you are in.')),s?null:button('btn',toMap,svg('map',15),'Open the map')));
+  const main=el('div','main'),rest=el('div','rest');wrap.append(main,rest);
+  if(!s)main.append(empty('No raid planned yet','In the raid, open your map and your tasks once. The helper reads your quests and plans the best trip. There is nothing to type.'));
+  else{
+    const ids=[...new Set([s,...s.then].flatMap(all))],todo=ahead(s),pic1=el('img'),r=L.regions[s.region]||s,foot=walkOf(s);
+    pic1.src='/wide/'+r.x.toFixed(2)+'_'+r.y.toFixed(2);pic1.alt='';
+    main.append(el('div','hero',pic1,el('div','lead',s.shared?(s.own?'Trip for your whole team':'Your teammate\u2019s route'):s.team?'Best trip for your whole team':s.held?'Your trip':'Best next trip'),el('h1','',region(s.region)),el('p','sub',few(ids.map(i=>S.tasks[i].name),4)),
+      el('div','stats',...[[ids.length,ids.length===1?'quest':'quests'],[todo.length,todo.length===1?'stop':'stops'],[far(foot),'on foot'],[s.lz.name,'landing zone']].map(([a,b])=>el('div','',el('b','',a),el('span','',b))))),
+      el('div','acts',button('btn main',toMap,svg('map',17),'See the route on the map'),canEdit(s)?button('btn',()=>{editing=true;toMap()},svg('route',16),'Change route'):null,s.shared?button('btn',async()=>{await tell('/route',{on:false});pickKey=null;drawn='';poll()},svg('close',14),'Remove it'):null),
+      el('h2','','What you will do'));
+    const card=(p,mark,b,t,act,cls='')=>{const i=el('img');i.src=near1({x:p.x,y:p.y});i.alt='';i.loading='lazy';const c=act?button('stop '+cls,act):el('div','stop '+cls);c.append(el('div','see',i,el('i','',mark)),el('div','txt',el('b','',b),el('span','',t)));return c};
+    const what=p=>{const g=s.goals.concat(s.then.flatMap(t=>t.goals)).filter(g=>p.tasks.includes(g.task)&&gap(g,p)<1.2);return[...new Set(g.map(g=>g.text))]};
+    const open1=p=>{const id=p.tasks[0],g=spotsOf(S.tasks[id]).find(g=>gap(g,p)<.8);if(slides(id).length)show(id,g);else{toMap();go(p,2.2)}},zone=z=>S.lz[z.name]==='open'||S.lz[z.name]==='mate'?whoHas(z)||'You have it unlocked':S.lz[z.name]==='locked'?'Not unlocked yet':'Not checked on your map yet',few1=opened.home?todo:todo.slice(0,7);
+    main.append(el('div','stops',card(s.lz,svg('heli',22),'Fly to '+s.lz.name,zone(s.lz)+'. It is '+byPlace(s.lz)+'.',null,'fly'),
+      s.back?.take?card(s.back,svg('cop',20),'Take outpost '+s.back.name+' first','Then you come back here if you die'+(s.back.instead?', not '+far(s.back.instead.cells)+' away at '+s.back.instead.name:'')+'. '+OWN[s.back.owner][0]+' when your map last showed it, '+ago(s.back.at)+'.',null,'post'):'',
+      ...few1.map((p,i)=>card(p,i+1,namesOf(p),what(p)[0]?few(what(p),2):'Search around here',()=>open1(p))),
+      ...(few1.length<todo.length?[]:[card(s.out,svg('heli',22),'Fly out from '+s.out.name,zone(s.out)+'. Call the helicopter about 100 m before you get there.',null,'fly')])),
+      todo.length>7?button('btn wide',()=>{opened.home=!opened.home;store('open',opened);side()},opened.home?'Show fewer':'Show all '+todo.length+' stops and the way out'):'');
+    // What to see to before pressing Play, and first thing after.
+    const take=[...new Set([...s.pick_up,...s.then.flatMap(t=>t.pick_up)])],keys=[...new Set([s,...s.then].flatMap(t=>t.keys))].filter(k=>L.key_guide[k]);
+    rest.append(el('h2','','Before you fly'));
+    for(const id of take)rest.append(line('task','var(--go)','Accept '+S.tasks[id].name,'From '+S.tasks[id].vendor,null,()=>slides(id).length?show(id):(toMap(),openTask(id))));
+    for(const k of keys){const has=S.have[L.key_guide[k].item]>0,g=L.key_guide[k];rest.append(line('key','var(--key)',has?'Take '+g.name:'You have no '+g.name,has?'It is in your locker':'Click to see where to get it',null,has?null:()=>{toMap();openKey(k)}))}
+    if(!take.length&&!keys.length)rest.append(el('p','sub','Nothing to accept and no keys to bring for this trip.'));}
+  rest.append(el('h2','','Once you are in'),line('map','var(--you)','Open your map once','Then the helper knows where you are'),line('task','var(--go)','No need to open Tasks','Your map shows which quests you have'));
+  if(S.team.on){const l=S.team.mates;rest.append(el('h2','','Team'),...(l.length?l.map(m=>line('team','#35d9f0',mateName(m,l),m.placed?'In the raid, near '+nearRegion(m):'Not in a raid yet',null,m.placed?()=>{toMap();go(m,2.4)}:null)):[el('p','sub',S.team.up?'Your teammate\u2019s helper is not open right now.':'Connecting to your team.')]))}
+  const others=S.plan.stops;if(others.length>1){rest.append(el('h2','','Pick another trip'));const show1=allTrips?others:others.slice(0,5);
+    for(const o of show1){const n=[...new Set([o,...o.then].flatMap(all))],b=line('route',o===s?'var(--go)':'#8b9483',region(o.region),(o.shared?'Teammate\u2019s route, ':o.team?'Whole team, ':!o.tasks.length?'Not accepted yet, ':'')+few(n.map(i=>S.tasks[i].name),2),el('span','far',far(walkOf(o))),()=>takeTrip(o));b.setAttribute('aria-pressed',o===s);rest.append(b)}
+    if(others.length>5)rest.append(button('text',()=>{allTrips=!allTrips;side()},allTrips?'Show fewer':'Show all '+others.length+' trips'))}
+  const miss=missing();if(miss.length)rest.append(el('h2','','Parts to look for'),el('p','sub',few(miss.map(m=>S.items[m[0]]),4)),el('div','acts',toTab('keep','See all parts')));
+  if(said)rest.append(el('p','sub said',said));
+  box.replaceChildren(wrap);box.scrollTop=top}
 
 // ---------------------------------------------------------------- side panel
 const TABS=[['trip','Now','route',{trip:''}],['tasks','Quests','task',{tasks:''}],['loot','Loot','chest',{loot:'Places',keys:'Keys',keep:'Parts'}],['pvp','Area','pvp',{pvp:'Fights and outposts',lz:'Landing zones'}],['team','Team','team',{team:''}]];
@@ -420,10 +525,48 @@ const link=t=>{const a=el('a','',t.name);a.href=t.url;a.target='_blank';a.rel='n
 const kindsRow=k=>el('div','kinds',...KINDS.filter(x=>k[x[0]]).map(x=>el('span','',svg(x[0],17,x[2]),k[x[0]])));
 const empty=(h,t)=>el('div','empty',el('h1','',h),el('p','',t));
 const big=(src,text)=>{const b=$('big'),i=el('img');i.src=src;i.alt=text;b.replaceChildren(i,el('p','',text));b.hidden=false};$('big').onclick=()=>{$('big').hidden=true};
-function pic(src,label,act,cls){const b=button('pic '+(cls||''),act),i=el('img');i.src=src;i.alt='';i.loading='lazy';i.onerror=()=>{const p=b.parentNode;b.remove();if(p&&!p.children.length)p.remove()};b.append(i,el('span','',label));return b}
+function pic(src,label,act,cls){const b=button('pic '+(cls||''),act),i=el('img');i.src=src;i.alt='';i.loading='lazy';let tries=0;i.onerror=()=>{if(src.startsWith('/photo/wiki-')&&tries++<3){setTimeout(()=>{i.src=src+'?'+tries},2500*tries);return}const p=b.parentNode;b.remove();if(p&&!p.children.length)p.remove()};b.append(i,el('span','',label));return b}
 const photo=(p,id)=>pic('/photo/'+p.src.split('/').pop(),p.text.length>58?p.text.slice(0,56).trim()+'…':p.text,()=>id&&S.tasks[id]?show(id,{src:file(p)}):big(file(p),p.text));
 const near1=g=>'/close/'+(+g.x).toFixed(2)+'_'+(+g.y).toFixed(2)+(g.r?'_'+g.r:'');
 const closeUp=(g,label,id)=>pic(near1(g),label+' '+cell(g),()=>id?show(id,g):go(g,5));
+// How to do a step: the wiki's own words and pictures, its keys and door codes. Another faction's part is left out.
+const same=t=>t.toLowerCase().replace(/&/g,'and').replace(/[^a-z0-9]/g,''),forMe=p=>!p.for.length||p.for.includes(S.faction),H=id=>L.howto?.tasks?.[id];
+const partsOf=(id,text)=>(H(id)?.steps[same(text||'')]||[]).filter(forMe),stepTexts=id=>{const t=S.tasks[id];return new Set([...spotsOf(t),...(t.steps||[]),...(t.spots.length?[]:t.goals.map(text=>({text})))].map(g=>same(g.text||'')))},
+  // Also steps the wiki knows under a name the game's list does not use.
+  extras=id=>{const mine=stepTexts(id);return[...Object.entries(H(id)?.steps||{}).filter(([k])=>!mine.has(k)).flatMap(([,l])=>l),...(H(id)?.more||[])].filter(forMe).filter((p,i,a)=>a.indexOf(p)===i)},allParts=id=>[...new Set([...Object.values(H(id)?.steps||{}).flat(),...(H(id)?.more||[])])].filter(forMe);
+const wikiPic=f=>'/photo/'+f,shots=(l,id)=>l.length?el('div','pics',...l.map(([f,c])=>pic(wikiPic(f),c||'Picture of the place',()=>id?show(id,{src:wikiPic(f)}):big(wikiPic(f),c)))):null;
+const howTo=(id,parts,head)=>parts.filter(p=>p.text||p.pics.length).map(p=>el('div','how',p.title&&p.title!==head?el('b','',p.title.replace(/ \| /g,', then ')):null,p.text?el('p','',p.text):null,shots(p.pics,id)));
+// Every key a quest needs, from the guide and the wiki together, once each.
+function locksOf(id){const t=S.tasks[id],out={},G=Object.entries(L.key_guide),put=(name,o)=>{const k=same(name);out[k]={...(out[k]||{name}),...o}},known=name=>G.find(([,g])=>same(g.name)===(L.keysame[same(name)]||same(name)))?.[0];
+  for(const k of t.keys)if(L.key_guide[k])put(L.key_guide[k].name,{guide:k});
+  const W=L.howto?.keys||{};for(const n of(H(id)?.needs||[]))if(n.key&&(!n.for.length||n.for.includes(S.faction))&&!/hardware|encryption/i.test(n.name))put(n.name,{wiki:W[n.key],note:n.note,guide:known(n.name)});
+  for(const k of allParts(id).flatMap(p=>p.keys))if(W[k]&&!/hardware|encryption/i.test(W[k].name))put(W[k].name,{wiki:W[k],guide:known(W[k].name)});
+  for(const o of Object.values(out))if(!o.wiki&&W[same(o.name)])o.wiki=W[same(o.name)];
+  // A door the map shows right at a step's exact place, though no guide names it for this quest.
+  for(const g of spotsOf(t))if(g.exact&&g.x!=null)L.doors.forEach(d=>{if(gap(d,g)<.1&&!d.keys.some(k=>out[same(L.key_guide[k].name)]))for(const k of d.keys)put(L.key_guide[k].name,{guide:k,maybe:g.text})});
+  return Object.values(out)}
+const codesOf=id=>L.codes[id]?[L.codes[id]]:allParts(id).filter(p=>p.code);
+// Every place a key can be: looked up by hand, or from the guide. Enemies carry it somewhere around their camp, so that is only an area.
+const keyPlaces=o=>L.keyspots[same(o.name)]||(o.guide?L.key_guide[o.guide].sources:[]).map(s=>s.kind==='camp'?{x:s.x,y:s.y,exact:false,r:.8,text:'Carried by enemies here: '+s.what}:{x:s.x,y:s.y,exact:true,text:s.kind==='box'?'In a '+s.what.toLowerCase():'Can lie here: '+s.what});
+const getRow=(g,kind)=>{const b=button('getit',()=>{toMap();go(g,g.r>.5?3:5)},svg(kind,17,'var(--key)'),el('span','',el('b','',g.text),el('small','',(g.r?'Around cell ':'Cell ')+cell(g)+(S.position?', '+far(gap(S.position,g))+' '+wayTo(S.position,g)+' of you':'')+'. Click to see it on the map')),el('span','cell',cell(g)));return b};
+const getPics=l=>{const box=el('div','pics');for(const g of l.slice(0,4))box.append(pic(near1(g),(g.r?'Around ':'Right here, ')+cell(g),()=>{toMap();go(g,5)}));return box};
+// All places of keys and codes for the quests of a trip, for the list and for the map.
+const getAll=ids=>ids.flatMap(id=>[...locksOf(id).filter(o=>!o.maybe&&!(o.guide&&S.have[L.key_guide[o.guide].item]>0)).flatMap(o=>keyPlaces(o).map(g=>({...g,kind:'key',name:o.name,task:id}))),...(L.codes[id]?.at||[]).map(g=>({...g,kind:'lock',name:'Door code',task:id}))]);
+function lockBox(o,id){const g=o.guide&&L.key_guide[o.guide],w=o.wiki,has=g&&S.have[g.item]>0,where=[...new Set([...(w?.where||[]),...(w?.where?.length?[]:(g?.sources||[]).map(s=>sourceText(s)+', cell '+cell(s)))])],d=g&&g.doors.length?L.doors[g.doors[0]]:null;
+  return el('div','lockd',el('h4','',svg('key',17,'var(--key)'),o.name,g?el('span',has?'good':'',has?'You have it':'You do not have it'):null),
+    o.maybe?el('p','','There is a locked door right at \u201c'+o.maybe+'\u201d. You may need this key.'):o.note?el('p','',o.note):null,
+    w?.opens||d||w?.cell?el('p','',el('b','','Door: '),(w?.opens||'Locked door').replace(/\.$/,'')+(d?', cell '+cell(d):w?.cell?', cell '+w.cell.join(', '):'')):null,
+    ...(keyPlaces(o).length?[el('b','','Where to get it'),...keyPlaces(o).map(g=>getRow(g,'key')),getPics(keyPlaces(o).filter(g=>!(g.r>.5)))]:[]),where.length&&(w?.where?.length||!keyPlaces(o).length)?el('p','',where.join('. ')):o.note||keyPlaces(o).length?null:el('p','','Nobody has written down where this key is.'),
+    shots([...(w?.spot||[]),...(w?.door||[])],null),g?button('btn',()=>{toMap();openKey(o.guide)},svg('map',14),'Show on map'):null)}
+const locks=id=>{const l=locksOf(id),c=codesOf(id);return[...l.map(o=>lockBox(o,id)),...(c.length?[el('div','lockd',el('h4','',svg('lock',17,'var(--key)'),'A door here needs a code'),...c.flatMap(p=>p.at?[el('p','',el('b','','Door: '),p.opens+(p.door?', cell '+cell(p.door):'')),el('b','','Where to get the code'),...p.at.map(g=>getRow(g,'lock')),getPics(p.at)]:[el('p','',p.text||p.title)]),el('p','','The code is different on every server, so read it there. Pictures of the note are below.'))]:[])]};
+// The same for one stop: only where the door is. A key no step names is told at the quest's first stop.
+function lockAt(s,p,id){const texts=doAt(s,p,id).map(g=>g.text),here=texts.flatMap(x=>partsOf(id,x)),first=ahead(s).find(r=>r.tasks.includes(id))===p,K=L.howto?.keys||{},named=parts=>new Set(parts.flatMap(q=>q.keys).map(k=>same(K[k]?.name||k))),at=named(here),any=named(allParts(id)),placed=allParts(id).some(q=>q.code&&!extras(id).includes(q));
+  const mine=locksOf(id).filter(o=>!o.maybe).filter(o=>{const k=same(o.name),d=o.guide?L.key_guide[o.guide].doors.map(i=>L.doors[i]):[];return any.has(k)?at.has(k):d.some(x=>ahead(s).some(r=>r.tasks.includes(id)&&gap(r,x)<1))?d.some(x=>gap(p,x)<1):first});
+  return[...mine.map(o=>(o.guide&&S.have[L.key_guide[o.guide].item]>0?'Take the ':'Needs the ')+o.name),...(here.some(q=>q.code)||!placed&&first&&codesOf(id).length?['Needs a door code, click for where it is']:[])]}
+const lockWords=id=>[...locksOf(id).filter(o=>!o.maybe).map(o=>(o.guide&&S.have[L.key_guide[o.guide].item]>0?'Take the ':'Needs the ')+o.name),...(codesOf(id).length?['Needs a door code, click for where it is']:[])];
+// What the wiki has beyond the steps, and who wrote it.
+const restOf=id=>{const h=H(id),x=extras(id).filter(p=>p.text||p.pics.length);return[...(x.length?[el('div','lead','More about this quest'),...howTo(id,x)]:[]),h?.towns?el('p','sub','Each faction does this one in its own town, so a picture may show another town than yours.'):null,
+  h?(()=>{const a=el('a','','From the community wiki, '+h.at);a.href=h.page;a.target='_blank';a.rel='noreferrer';return el('p','sub',a)})():el('p','sub','The wiki has no page for this quest yet, so there are only map pictures.')].filter(Boolean)};
 // Everything there is to see and read for one quest, large, one part at a time.
 let showing=null;const file=p=>'/photo/'+p.src.split('/').pop();
 function slides(id){const t=S.tasks[id],out=[],spots=spotsOf(t).filter(g=>g.kind!=='area'),seen=new Set();
@@ -435,9 +578,14 @@ function slides(id){const t=S.tasks[id],out=[],spots=spotsOf(t).filter(g=>g.kind
   const rest=(t.steps||[]).map(s=>({text:s.text,n:s.n,step:true,where:'No place to go for this step.'}));
   if(rest.length){const at0=out.findIndex(p=>p.at),own=out.filter(p=>p.at),sorted=[...own,...rest].sort((a,b)=>(a.n||0)-(b.n||0)),others=out.filter(p=>!p.at),k=at0<0?others.length:at0;out.splice(0,out.length,...others.slice(0,k),...sorted,...others.slice(k))}
   else if(!spots.length)t.goals.forEach(g=>out.push({text:g,step:true}));
+  // The wiki's pictures come right after the step they belong to.
+  const used=new Set(),shot=(p,q)=>({src:wikiPic(q[0]),text:q[1]||p.title||'Picture of the place',where:p.text});
+  for(let j=out.length-1;j>=0;j--)if(out[j].step&&!out.slice(0,j).some(o=>o.step&&o.text===out[j].text)){let k=j;while(out[k+1]?.step&&out[k+1].text===out[j].text)k++;out.splice(k+1,0,...partsOf(id,out[j].text).flatMap(p=>p.pics.map(q=>shot(p,q))))}
+  for(const p of allParts(id))for(const q of p.pics)if(!out.some(o=>o.src===wikiPic(q[0])))out.push(shot(p,q));
+  for(const o of locksOf(id))for(const q of [...(o.wiki?.spot||[]),...(o.wiki?.door||[])])if(!out.some(s=>s.src===wikiPic(q[0])))out.push({src:wikiPic(q[0]),text:q[1]||o.name,where:'For the '+o.name});
   return out}
 function show(id,want){const all=slides(id);if(!all.length)return;const i=want==null?0:typeof want==='number'?want:Math.max(0,all.findIndex(s=>want.src?s.src===want.src:s.at&&s.text===(want.text||'Go here')&&cell(s.at)===cell(want)));showing={id,i:(i+all.length)%all.length,n:all.length};const s=all[showing.i],b=$('show'),t=S.tasks[id];
-  const see=el('div','see'+(s.small?' small':'')),im=el('img');if(s.src){im.src=s.src;im.alt=s.text;im.onerror=()=>im.remove();see.append(im)}else see.style.minHeight='70px';
+  const see=el('div','see'+(s.small?' small':'')),im=el('img');if(s.src){im.src=s.src;im.alt=s.text;let tries=0;im.onerror=()=>{if(s.src.startsWith('/photo/wiki-')&&tries++<3)setTimeout(()=>{im.src=s.src+'?'+tries},2500*tries);else im.remove()};see.append(im)}else see.style.minHeight='70px';
   if(all.length>1){const l=button('turn l',()=>show(id,showing.i-1),'‹'),r=button('turn r',()=>show(id,showing.i+1),'›');l.setAttribute('aria-label','Previous');r.setAttribute('aria-label','Next');see.append(l,r)}
   const x=button('shut',hideShow,svg('close',20));x.setAttribute('aria-label','Close');see.append(x);
   const list=el('ol');let n=0;all.forEach((p,j)=>{const q=button('',()=>show(id,j),el('b','',p.step?String(++n):'•'),el('span','',p.text),el('span','cell',p.at?cell(p.at):''));q.setAttribute('aria-pressed',j===showing.i);list.append(el('li','',q))});
@@ -458,11 +606,11 @@ const guess=t=>!t.spots.length&&(t.hunts||[]).length>0;          // loot found a
 const withSteps=(goals,t)=>[...goals,...((t&&t.steps)||[]).filter(s=>!goals.some(g=>g.text===s.text)).map(s=>({...s,kind:'say'}))].sort((a,b)=>(a.n||0)-(b.n||0));
 const carried=t=>{const e=Object.values(t.ways||{}).flatMap(w=>w.enemies);return e.length?el('p','sub','Enemies can also carry it in '+[...new Set(e)].map(region).join(', ')+'.'):null};
 function goalList(goals,id){
-  const u=el('ul','goals'),seen=new Set();
+  const u=el('ul','goals'),seen=new Set(),told=new Set(),add=(li,g)=>{const q=g.task||id;if(q&&!told.has(g.text)){told.add(g.text);li.append(...howTo(q,partsOf(q,g.text),g.text))}u.append(li)};
   for(const g of withSteps(goals,S.tasks[id])){const k=g.text+(g.kind==='say'?'say'+g.n:cell(g));if(seen.has(k))continue;seen.add(k);
-    if(g.kind==='say'){u.append(el('li','',el('span','dim',svg('check',15),el('span','',g.text))));continue}
-    u.append(el('li','',g.kind==='area'?el('span','',svg('find',15),el('span','',g.text,el('div','dim','No exact spot known. Search the marked area.')))
-      :button('',()=>{go(g,2.2);if(g.task||id)show(g.task||id,g)},svg('task',15),el('span','',g.text,g.exact===false&&g.kind!=='hunt'?el('div','dim','Somewhere in this area'):null),el('span','cell',cell(g)))))}
+    if(g.kind==='say'){add(el('li','',el('span','dim',svg('check',15),el('span','',g.text,g.note?el('small','sure',g.note):null))),g);continue}
+    add(el('li','',g.kind==='area'?el('span','',svg('find',15),el('span','',g.text,el('div','dim','No exact spot known. Search the marked area.')))
+      :button('',()=>{go(g,2.2);if(g.task||id)show(g.task||id,g)},svg('task',15),el('span','',g.text,sureOf(g)||(g.exact===false&&g.kind!=='hunt'?el('div','dim','Somewhere in this area'):null),g.note?el('small','sure',g.note):null),el('span','cell',cell(g)))),g)}
   return u}
 // Most quest items have no picture anywhere: show what kind of thing it is instead.
 const noPic=id=>{const n=S.items[id]||'',d=el('div','nopic',svg(/\bkey( card)?$/i.test(n)&&!/hardware/i.test(n)?'key':'bag',34));return d};
@@ -497,6 +645,17 @@ function fold(id,icon,colour,title,line,inside,cls=''){
   b.setAttribute('aria-expanded',is);if(!is)return[b];const d=el('div','inside');d.append(...inside().filter(Boolean));return[b,d]}
 // Asks before anything joins your trip: a quest of yours, of a teammate, or one you could accept, close to the way.
 const answer=async(tasks,d,done)=>{const r=await tell('/nearby',{tasks,do:d});await poll();drawn='';render();if(d==='add'&&r)frame('trip');say(r?done:'That did not work. Try again.')};
+// Your helicopter goes somewhere else than your route: ask, never switch by itself.
+let went=null;
+function noteFlight(){const f=S.guess?.flying,o=S.order&&!S.order.mate?S.order:null,d=f&&f.to?f:o,now=Date.now()/1000;
+  if(d&&d.to&&d.x!=null&&!/^base/i.test(d.to)){if(!went||went.to!==d.to||now-went.at>240)went={to:d.to,x:d.x,y:d.y,no:false};went.at=now}
+  else if(went&&(S.away||now-went.at>600||d&&d.to))went=null}
+function elsewhere(s){if(!went||went.no||s.shared||s.team||s.over)return null;
+  const near=t=>Math.min(...t.route.filter(p=>!p.been).map(p=>gap(p,went)),1e9),mine=near(s);if(mine<=12)return null;
+  const o=S.plan.stops.filter(t=>t!==s&&!t.shared&&!t.team&&!t.over&&t.tasks.length).sort((a,b)=>near(a)-near(b))[0];if(!o||near(o)>12)return null;const to=went.to;
+  return el('div','ask fly',svg('heli',22,'var(--you)'),el('div','',el('b','','You are going to '+to+'. Switch to the '+region(o.region)+' trip?'),
+    el('span','','Your route is still '+region(s.region)+', '+far(mine)+' from there. '+region(o.region)+' starts '+far(near(o))+' from '+to+': '+few([...new Set([o,...o.then].flatMap(all))].map(i=>S.tasks[i].name),2)+'.'),
+    el('div','acts',button('btn main',async()=>{went.no=true;await takeTrip(o);if(S.lz[to]==='open'||S.lz[to]==='mate')await change({do:'lz',name:to},'Your route is '+region(o.region)+' now, from '+to+'.')},svg('check',14),'Yes, switch'),button('btn',()=>{went.no=true;side()},'No, keep my route'))))}
 function asking(s){
   const Q=S.nearby;if(!Q.length||s.shared||s.team||s!==S.plan.stops.find(o=>!o.shared&&!o.team&&!o.over))return null;const q=Q[0],t=S.tasks[q.task],rest=Q.slice(1);
   const who=q.kind==='mate'?'Your teammate has ':q.kind==='free'?'You could accept ':'You also have ',names=l=>l.map(x=>S.tasks[x.task].name+(x.kind==='mate'?' (teammate)':x.kind==='free'?' (not accepted yet)':'')).join(', ');
@@ -518,12 +677,13 @@ const view={
   const l=t.mates;
   return[el('h1','',l.length?l.length===1?'Your teammate is here':l.length+' teammates are here':t.up?'Waiting for your teammate':'Connecting'),
     ...(l.length?[]:[el('p','sub',t.up?'They show up as soon as they join with your invite and have their helper open.':'Looking for a way to your teammate. This needs internet.')]),
-    ...l.map(m=>{const b=button('line',()=>{if(m.placed)go(m,2.4)},chip('team','#35d9f0'),el('span','',el('b','',mateName(m,l)),el('small','',m.placed?mateWay(m)+'cell '+cell(m)+(m.quests?', on '+m.quests+(m.quests===1?' quest':' quests'):'')+(m.quiet>20?'. No signal now':m.lost?'. Lost track, they should open their map':''):'Has not opened their map in the game yet')));return b}),
+    ...l.map(m=>{const b=button('line',()=>{if(m.placed)go(m,2.4)},chip('team','#35d9f0'),el('span','',el('b','',mateName(m,l)),el('small','',m.placed?mateWay(m)+'cell '+cell(m)+(m.quests?', on '+m.quests+(m.quests===1?' quest':' quests'):'')+(m.quiet>20?'. No signal now':m.lost?'. Lost track, they should open their map':''):'Not in a raid, or has not opened their map yet')));return b}),
     ...(l.length?[S.plan.stops.some(t=>t.team)?el('div','task',el('h3','','One trip for all of you'),el('p','sub','It covers quests from each of you. Send it, so you all see the same stops.'),(()=>{const t=S.plan.stops.find(t=>t.team);return el('div','acts',button('btn main',()=>{tab='trip';takeTrip(t)},svg('route',16),'Show it'),shareBtn(t))})()):el('p','sub','No trip covers quests from each of you right now. It shows up here as soon as there is one.')]:[]),
     el('div','acts',button('btn main',teamDo('copy','Invite copied. Paste it to your teammate.'),svg('share',16),'Copy invite'),button('btn',teamDo('leave','You left the team.'),svg('close',14),'Leave team')),...note]},
  trip(){
   const s=picked(),out=[];
   if(!s)return[empty('Open your map or tasks','The helper reads them as soon as they are on screen. There is nothing to type.'),(()=>{const a=el('div','acts',loadBtn());return a})(),...(said?[el('p','sub said',said)]:[])];
+  if(S.away){const b=button('btn wide',()=>{homeOff=false;editing=false;side()},svg('route',15),'Back to your next raid');b.style.margin='-4px 0 14px';out.push(b)}
   {const b=tripBar(s);if(b)out.push(b)}
   const n=s.tasks.length+s.then.reduce((a,t)=>a+t.tasks.length,0),ours=[...new Set([s,...s.then].flatMap(t=>t.theirs||[]))],m=new Set([...s.pick_up,...s.then.flatMap(t=>t.pick_up)]).size;
   // A real picture of the place when there is one, and the trip in three numbers.
@@ -533,15 +693,17 @@ const view={
     el('div','stats',...[[todo.length,todo.length===1?'stop left':'stops left'],[far(foot),'on foot'],...(s.from_you?[[far(s.from_you.cells),s.from_you.way+' of you']]:[])].map(([v,t])=>el('div','',el('b','',v),el('span','',t)))));
   {const i=el('img'),r=L.regions[s.region]||s;i.src=shot?'/photo/'+shot.src.split('/').pop():'/wide/'+r.x.toFixed(2)+'_'+r.y.toFixed(2);i.alt='';hero.prepend(i)}out.push(hero);
   const fly=chip('heli','var(--you)','i'),b=s.back,post=b&&(OWN[b.owner][0]+' when your map last showed it, '+ago(b.at));let step=0;
-  if(S.unsure)out.push(el('div','warn',svg('task',17),el('span','','You died or travelled. Open Tasks in the game once, so failed quests drop out here.')));
+  if(S.unsure)out.push(el('div','warn',svg('task',17),el('span','','You died or travelled. Open your map once, so failed quests drop out here.')));
   if(s.over)out.push(el('div','warn',svg('check',17),el('span','','You have been to every stop here. Fly out and hand in what you have, or pick another trip below.')));
   const more=s.held&&!s.over&&S.plan.stops.filter(o=>!o.held&&!o.shared&&!o.team&&!o.over&&o.score>s.score*1.3+10).sort((a,b)=>b.score-a.score)[0];
   if(more)out.push(el('div','warn safe',svg('route',17),el('span','','A trip to '+region(more.region)+' would now get you more. '),button('btn',()=>takeTrip(more),'Switch')));
+  {const e=elsewhere(s);if(e)out.push(e)}
+  {const d=didYou();if(d)out.push(d)}
   {const a=asking(s);if(a)out.push(a)}
   // The next few steps; the rest of the way on request.
   const landed=!s.walk&&S.position&&!S.guess?.flying&&gap(S.position,s.lz)<4;     // you are there: the flight is done, walk on from where you stand
   const goto=s.route.filter(p=>!p.been).map((p,i)=>landed&&!i&&!b?.take?{...p,cells:gap(S.position,p),way:wayTo(S.position,p)}:p),gone=s.route.filter(p=>p.been),fromPos=s.walk||b?.take;
-  const stop=(p,i)=>button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?'Been there':p.cells<.5?(s.walk||landed?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name+(ours.includes(t)&&!s.shared?' (teammate)':'')).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p))));
+  const stop=(p,i)=>button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?(p.tasks.every(t=>S.tasks[t].status!=='active'||doAt(s,p,t).every(g=>['map','tasks','notice','you','reach'].includes(doneHow(t,g)?.how)))?'Done':'Been there'):p.cells<.5?(s.walk||landed?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name+(ours.includes(t)&&!s.shared?' (teammate)':'')).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p)),p.been?null:(()=>{const l=p.tasks.flatMap(t=>openAt(s,p,t));return el('span','do',l[0].text+(l.length>1?' (and '+(l.length-1)+' more here)':''))})(),...(p.been?[]:p.tasks.flatMap(t=>lockAt(s,p,t)).slice(0,3).map(x=>el('span','lk',svg('key',14,'var(--key)'),x)))));
   const home=()=>button('leg',()=>go(s.out,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',s.out.cells<.5?'Fly out right there, from '+s.out.name:(s.over?'Walk ':'Then ')+far(s.out.cells)+' '+s.out.way+', fly out from '+s.out.name),el('span','','Cell '+cell(s.out)+'. Call the helicopter about 100 m before you get there and wait in cover'+(s.out.state==='open'||s.out.state==='mate'?(whoHas(s.out)?'. '+whoHas(s.out):''):'. Not checked on your map yet'))));
   const first=[
     s.leave?button('leg',()=>go(s.leave,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',(s.leave.cells<.5?'Fly out from ':'Walk '+far(s.leave.cells)+' '+s.leave.way+', fly out from ')+s.leave.name),el('span','','Last trip done, get your loot home. Call the helicopter about 100 m before you get there and wait in cover'))):null,
@@ -558,11 +720,12 @@ const view={
   const list=el('div','folds'),add=(...a)=>list.append(...fold(...a)),here=all(s).concat(s.then.flatMap(all)).filter((t,i,a)=>a.indexOf(t)===i);
   const take=[...new Set([...s.pick_up,...s.then.flatMap(t=>t.pick_up)])],goalsOf=id=>[s,...s.then].flatMap(t=>t.goals).filter(g=>g.task===id);
   add('do','task','var(--go)','What to do there',few(here.filter(i=>!take.includes(i)).map(i=>S.tasks[i].name)),()=>[
-    ...here.map(id=>{const t=S.tasks[id],g=goalsOf(id);return el('div','task',el('div','top',el('h3','',link(t)),el('span','tags',t.status==='available'&&!ours.includes(id)?el('span','tag','Not accepted yet'):null,ours.includes(id)?el('span','tag mate','Teammate\u2019s quest'):s.both?.includes(id)?el('span','tag mate','Shared quest'):null,...marks(id))),el('div','meta',t.vendor),progress(t),taskPics(id,g),goalList(g,id),carried(t),s.shared||s.team?null:button('btn',()=>answer([id],'drop',t.name+' is off this trip.'),svg('close',13),'Take off this trip'))}),...careful(s,take)]);
+    ...here.flatMap((id,i)=>{const t=S.tasks[id],g=goalsOf(id),n=allParts(id).reduce((a,p)=>a+p.pics.length,0);if(!i&&opened['t '+id]===undefined)opened['t '+id]=true;return fold('t '+id,'task','var(--go)',t.name,[n?n+(n===1?' picture':' pictures'):'',...lockWords(id)].filter(Boolean).join('. ')||t.vendor,()=>[el('div','task',el('div','top',el('h3','',link(t)),el('span','tags',t.status==='available'&&!ours.includes(id)?el('span','tag','Not accepted yet'):null,ours.includes(id)?el('span','tag mate','Teammate\u2019s quest'):s.both?.includes(id)?el('span','tag mate','Shared quest'):null,...marks(id))),el('div','meta',t.vendor),progress(t),...locks(id),taskPics(id,g),goalList(g,id),...restOf(id),carried(t),s.shared||s.team?null:button('btn',()=>answer([id],'drop',t.name+' is off this trip.'),svg('close',13),'Take off this trip'))])}),...careful(s,take)]);
   // Keys: for a quest on this trip, or for a crate behind a door on the way.
   const need={};for(const t of [s,...s.then])for(const k of t.keys)if(L.key_guide[k])(need[k]||(need[k]=new Set())).add('For '+here.filter(i=>S.tasks[i].keys.includes(k)).map(i=>S.tasks[i].name).join(' and '));
   for(const l of [s,...s.then].flatMap(t=>t.loot))if(l.lock!=null)for(const k of L.doors[l.lock].keys)(need[k]||(need[k]=new Set())).add('Likely opens '+l.box);
   const wants=Object.entries(need).sort((a,b)=>[...b[1]].some(x=>x.startsWith('For '))-[...a[1]].some(x=>x.startsWith('For ')));
+  const gets=getAll(here.filter(i=>!take.includes(i)));if(gets.length)add('gets','lock','var(--key)','Where to get keys and codes',few([...new Set(gets.map(g=>g.name))],2),()=>here.filter(i=>gets.some(g=>g.task===i)).flatMap(i=>[el('div','lead',S.tasks[i].name),...[...new Set(gets.filter(g=>g.task===i).map(g=>g.name))].flatMap(n=>[el('p','sub',n),...gets.filter(g=>g.task===i&&g.name===n).map(g=>getRow(g,g.kind))])]));
   if(wants.length)add('keys','key','var(--key)','Keys for this trip',few(wants.map(([k])=>L.key_guide[k].name+(S.have[L.key_guide[k].item]>0?' (you have it)':'')),2),()=>[el('p','sub','Click a key to see its door and where to get it. Quest keys open a door right by the quest\u2019s spot, so bring them if you can.'),...wants.map(([k,why])=>keyLine(k,[...why].join('. ')))]);
   const asks=[...new Set([s,...s.then].flatMap(t=>t.bring))];
   if(asks.length)add('items','bag','#c3c9bb','Quest items',few(asks.map(i=>S.items[i]+(S.have[i]?' (you have '+S.have[i]+')':''))),()=>{const g=el('div','parts');for(const i of asks){const b=part(i,S.have[i]||0,1);b.lastChild.textContent=S.have[i]?'have '+S.have[i]:'';g.append(b)}return[el('p','sub','Things these quests are about. Most are found on the trip itself.'),g]});
@@ -589,17 +752,19 @@ const view={
   return out},
  tasks(){
   const out=[],T=Object.entries(S.tasks),by=s=>T.filter(([,t])=>t.status===s);
-  if(!S.reads.tasks)out.push(el('div','warn',svg('task',17),el('span','','Open the Tasks screen in the game so the helper can read all of your tasks. So far it only has the ones listed beside your map.')));
+  if(!S.map_read)out.push(el('div','warn',svg('task',17),el('span','','Open your map in the game, zoomed out a bit. The marks on it show the helper which quests you have.')));
   if(!T.length)return out;
+  {const n=by('active').filter(([,t])=>doubt(t)).length;if(n&&S.map_read)out.push(el('div','warn',svg('task',17),el('span','',n+(n>1?' quests are':' quest is')+' not confirmed today. Open your map in the game with '+(n>1?'their places':'its place')+' in view, then this list is right again.')))}
   const trip=picked(),onTrip=new Set(trip?[trip,...trip.then].flatMap(all):[]),place=t=>spotsOf(t)[0]||t.about,near=t=>S.position&&place(t)?Math.min(...(spotsOf(t).length?spotsOf(t):[t.about]).map(p=>gap(S.position,p))):1e9;
-  const block=(title,list)=>{if(!list.length)return;const box=el('div','folds');out.push(el('h2','',title),box);for(const[id,t]of list.sort((a,b)=>near(a[1])-near(b[1])))box.append(...fold('q '+id,'task','var(--go)',t.name,[t.vendor,region(t.region),near(t)<1e9?far(near(t))+' away':'',guess(t)?'found anywhere, good places to look':spotsOf(t).length?'':t.about?'exact place not known':t.region==='Hideout'?'in your hideout':'no place known'].filter(Boolean).join(', '),()=>{
+  const block=(title,list)=>{if(!list.length)return;const box=el('div','folds');out.push(el('h2','',title),box);for(const[id,t]of list.sort((a,b)=>near(a[1])-near(b[1])))box.append(...fold('q '+id,'task','var(--go)',t.name,[t.vendor,region(t.region),near(t)<1e9?far(near(t))+' away':'',guess(t)?'found anywhere, good places to look':spotsOf(t).length?'':t.about?'exact place not known':t.region==='Hideout'?'in your hideout':'no place known',doubt(t)].filter(Boolean).join(', '),()=>{
     const done=button('btn',()=>fix(id,'done'),svg('check',15),'Done');done.title='Only needed if the helper missed it';
-    return[el('div','acts',place(t)?button('btn main',()=>go(place(t),2.2),svg('map',15),'Show on map'):null,done,(()=>{const a=link(t);a.className='btn';a.textContent='Guide page';return a})()),el('div','kinds',...marks(id)),progress(t),guess(t)?el('p','sub','The game marks no place for this. These are good places to look, not fixed ones.'):null,taskPics(id,spotsOf(t)),spotsOf(t).length?goalList(spotsOf(t).slice(0,12),id):el('p','sub',t.goals[0]||t.summary),carried(t)]}))};
+    return[el('div','acts',place(t)?button('btn main',()=>go(place(t),2.2),svg('map',15),'Show on map'):null,done,(()=>{const a=link(t);a.className='btn';a.textContent='Guide page';return a})()),el('div','kinds',...marks(id)),progress(t),guess(t)?el('p','sub','The game marks no place for this. These are good places to look, not fixed ones.'):null,...locks(id),taskPics(id,spotsOf(t)),spotsOf(t).length||t.steps?.length||H(id)?goalList(spotsOf(t).length?spotsOf(t):t.goals.map((x,n)=>({text:x,n:n+1,kind:'say'})),id):el('p','sub',t.goals[0]||t.summary),...restOf(id),carried(t)]}))};
   const act=by('active');block('On your trip ('+act.filter(([i])=>onTrip.has(i)).length+')',act.filter(([i])=>onTrip.has(i)));block('Your other quests ('+act.filter(([i])=>!onTrip.has(i)).length+')',act.filter(([i])=>!onTrip.has(i)));
   const free=by('available'),spots={};for(const[id,t]of free)(spots[t.region]||(spots[t.region]=[])).push([id,t]);
   if(free.length)out.push(el('h2','','Ready to accept ('+free.length+')'));
   for(const r of Object.keys(spots).sort((a,b)=>spots[b].length-spots[a].length)){const h=el('div','lead',region(r));h.style.marginTop='12px';out.push(h);
     for(const[id,t]of spots[r])out.push(button('line',()=>{const p=spotsOf(t)[0];if(p)go(p,1.6);openTask(id)},chip('task','var(--go)'),el('span','',el('b','',t.name),el('small','',t.vendor+(t.opens?', leads to '+t.opens+' more':'')+(S.losses[id]?.[0]?', failed on you before':''))),el('span','far',S.position&&spotsOf(t)[0]?far(gap(S.position,spotsOf(t)[0])):'')))}
+  const off=by('off');if(off.length){out.push(el('h2','','Not on your map any more ('+off.length+')'),el('p','sub','Finished, failed or ready to hand in. They are off your route.'));for(const[id,t]of off)out.push(el('div','task',el('div','top',el('h3','',link(t)),button('btn',()=>fix(id,'active'),'I still have it'))))}
   const lost=by('failed');if(lost.length)out.push(el('h2','','Failed ('+lost.length+')'),el('p','sub',lost.map(([,t])=>t.name).join(', ')));
   const fixed=Object.keys(S.fixes).filter(t=>S.tasks[t]);
   if(fixed.length){out.push(el('h2','','You marked as done'));for(const id of fixed)out.push(el('div','task',el('div','top',el('h3','',link(S.tasks[id])),button('btn',()=>fix(id,null),'Undo'))))}
@@ -667,18 +832,18 @@ function keyLine(id,why){
   b.setAttribute('aria-pressed',finding?.id==='key:'+id);return b}
 function side(){
   const box=$('side'),top=box.dataset.tab===tab?box.scrollTop:0;box.dataset.tab=tab;
-  const set=v=>{tab=v;store('tab',v);side();controls();draw();const x=$('side');x.classList.remove('turn');void x.offsetWidth;x.classList.add('turn')},parts=Object.entries(TABS.find(t=>tab in t[3])[3]);
+  const set=v=>{homeOff=false;tab=v;store('tab',v);side();controls();draw();const x=$('side');x.classList.remove('turn');void x.offsetWidth;x.classList.add('turn')},parts=Object.entries(TABS.find(t=>tab in t[3])[3]);
   const seg=parts.length>1?el('div','seg',...parts.map(([v,t])=>{const b=button('',()=>set(v),t);b.setAttribute('aria-pressed',v===tab);return b})):'';
   box.replaceChildren(seg,...view[tab](),tab==='team'?loadBtn():'',el('p','foot','Loot from the '+S.guide.loot_date+' game build. Keys and doors from 2026-10-22. Tasks checked '+S.guide.checked+'.'),(()=>{const b=button('foot report',async()=>{const ok=await tell('/report',{});b.textContent=ok?'Copied. Paste it where you ask for help.':'That did not work. Try again.'},'Something not working? Copy a report');return b})());box.scrollTop=top;
   const n={tasks:Object.values(S.tasks).filter(t=>t.status==='active').length,pvp:live().length,trip:asking(picked()||{shared:1})?S.nearby.length:0};
-  $('tabs').replaceChildren(...TABS.map(([id,t,i,has])=>{const b=button('',()=>set(id),svg(i,24),t,n[id]?el('em','',n[id]):null);b.setAttribute('role','tab');b.setAttribute('aria-selected',tab in has);return b}))}
+  $('tabs').replaceChildren(...TABS.map(([id,t,i,has])=>{const b=button('',()=>set(id),svg(i,24),t,n[id]?el('em','',n[id]):null);b.setAttribute('role','tab');b.setAttribute('aria-selected',tab in has);return b}));home()}
 // Use the estimate as soon as it knows more than your last look at the map: you walked, are flying, or landed since.
 const better=()=>S.guess&&(S.guess.walked>5||S.guess.flying||S.guess.since>S.fix.at+1)?S.guess:null;
 function head(){
   const n=$('note');n.textContent=S.error?'Cannot read the screen: '+S.error:S.note;n.className=S.error?'bad':S.tab?'':'idle';
   const r=(ok,label,yes,no)=>el('div','read'+(ok?'':' no'),svg(ok?'check':'close',15),el('span','',label+' ',el('b','',ok?yes:no)));
   const g=better();
-  $('reads').replaceChildren(r(S.position,'You',S.position&&cell(S.position)+', '+(g?g.flying?'flying'+(g.flying.to?' to '+g.flying.to:''):g.lost?'lost track, open your map':'about '+Math.round(g.off/10)*10+' m either way':ago(S.position.at)),'open your map'),r(S.reads.tasks,'Tasks',ago(S.reads.tasks||0),'open Tasks'),r(S.locker_at,'Locker',ago(S.locker_at||0),'open your locker'))}
+  $('reads').replaceChildren(r(S.position||S.away,'You',S.away?'not in a raid':S.position&&cell(S.position)+', '+(g?g.flying?'flying'+(g.flying.to?' to '+g.flying.to:''):g.lost?'lost track, open your map':'about '+Math.round(g.off/10)*10+' m either way':ago(S.position.at)),'open your map'),r(S.map_read,'Quests',ago(S.map_read||0),S.away?'not read yet':'open your map'),r(S.locker_at,'Locker',ago(S.locker_at||0),S.away?'not read yet':'open your locker'))}
 
 // ---------------------------------------------------------------- map view
 const cv=$('map'),cx=cv.getContext('2d'),MW=4096,MH=2048;
@@ -698,9 +863,9 @@ function fitTo(points,most=3){const q=points.map(world),xs=q.map(p=>p[0]),ys=q.m
 let followZ=load('followZ',5),me=null,shown=null,trail=[],began=false;
 function target(){const s=picked();if(mode==='follow'&&S.position&&S.guess?.flying?.x!=null)return flightView();if(mode==='follow'&&S.position){const w=world(S.position),z=rich!=null?Math.max(followZ,8):followZ;return{z,x:cv.clientWidth/2-w[0]*z,y:cv.clientHeight/2-w[1]*z}}if(mode==='mine'){const q=Object.values(S.tasks).filter(t=>t.status==='active').flatMap(t=>spotsOf(t).length?spotsOf(t):t.about?[t.about]:[]);if(q.length)return fitTo([...q,...(s?s.route:[]),...(S.position?[S.position]:[])])}
   return mode==='trip'&&s?fitTo([...s.route,s.lz,s.out,...(s.leave&&S.position?[s.leave,S.position]:[]),...(S.position&&gap(S.position,s.lz)<12?[S.position]:[])]):fitTo([...L.lz,...L.top_loot,...S.plan.stops.map(q=>({x:q.x,y:q.y}))])}
-function frame(m){mode=m;moved=false;controls();glide(target())}
+function frame(m){if(m==='trip')routeOff=false;mode=m;moved=false;controls();glide(target())}
 function free(){if(!moved){moved=true;controls()}}
-function go(p,z){free();const w=world(p),t=Math.max(v.z,z||0);sel={x:p.x,y:p.y};glide({z:t,x:cv.clientWidth/2-w[0]*t,y:cv.clientHeight/2-w[1]*t})}
+function go(p,z){if(atHome()){homeOff=true;side();controls()}free();const w=world(p),t=Math.max(v.z,z||0);sel={x:p.x,y:p.y};glide({z:t,x:cv.clientWidth/2-w[0]*t,y:cv.clientHeight/2-w[1]*t})}
 function zoomAt(f,mx,my,smooth){if(mode==='follow'&&!moved){followZ=Math.min(9,Math.max(1,followZ*f));store('followZ',followZ);v=clamp(target());draw();return}free();const z=Math.min(9,Math.max(minZoom(),v.z*f)),k=z/v.z,t={z,x:mx-(mx-v.x)*k,y:my-(my-v.y)*k};if(smooth)glide(t);else{cancelAnimationFrame(anim);v=clamp(t);draw()}}
 
 // Nearby containers join into one marker; the joining distance is fixed on screen.
@@ -725,7 +890,8 @@ function group(){
   clusterKey=key;return clusters=out.sort((a,b)=>a.n-b.n)}
 
 // Following a trip: only that trip is drawn. The other tabs and "Whole map" show the rest.
-const calm=()=>mode!=='all'&&!(mode==='follow'&&rich!=null)&&!finding&&['trip','tasks','keep'].includes(tab)&&!!picked();
+let routeOff=false;
+const calm=()=>!routeOff&&mode!=='all'&&!(mode==='follow'&&rich!=null)&&!finding&&['trip','tasks','keep'].includes(tab)&&!!picked();
 function draw(){
   if(!S||!L)return;const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;
   if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);v=v&&moved?clamp(v):clamp(target())}
@@ -758,7 +924,7 @@ function draw(){
   for(let y=90;y<=190;y+=step){const p=at({x:0,y})[1];if(p<18||p>H)continue;cx.fillStyle=y%10?'#ffffff12':'#ffffff26';cx.fillRect(0,Math.round(p),W,1);text(y,4,p-4,'#d5dacd','600 11px Bahnschrift')}
 
   // search areas for contracts with no exact spot
-  const now=picked();
+  const now=routeOff?null:picked();
   if(on.tasks&&!finding)S.plan.stops.forEach(s=>{if(s.goals.some(g=>g.kind==='area')){const p=at(s),r=Math.max(26,px*3);cx.beginPath();cx.arc(p[0],p[1],r,0,7);cx.fillStyle=s===now?'#ffab2e24':'#ffab2e12';cx.fill();cx.setLineDash([5,5]);cx.lineWidth=1.5;cx.strokeStyle='#ffab2e99';cx.stroke();cx.setLineDash([])}});
 
   // the middle of a quest area, not one exact spot: say so with a ring
@@ -825,7 +991,7 @@ function draw(){
     const spread=(list,make)=>{const done=[];for(const g of list){const p=at(g);if(!inside(p)||done.some(d=>Math.hypot(d[0]-p[0],d[1]-p[1])<15))continue;done.push(p);make(g,p)}};
     if(!quiet)for(const[id,t]of Object.entries(S.tasks))if(t.status==='available')spread(t.spots,(g,p)=>{const k='a'+id+cell(g),r=lit(k)?7:5;shadow(1);disc(p[0],p[1],r+1.5,'#0c0e0b');shadow(0);disc(p[0],p[1],r,'#ffab2e');disc(p[0],p[1],r-2.2,'#171a14');hits.push({k,x:p[0],y:p[1],r:r+4,tip:[t.name,'A quest you can accept'],act:()=>openTask(id)})});
     // Your other trips: a thin line each, with the number they have in the list. Click one to take it.
-    if(!finding)S.plan.stops.forEach((o,i)=>{const hot=peek===stopKey(o);if(o===now||!hot&&!['all','mine'].includes(mode))return;const way=[...(o.walk?[]:[o.lz]),...o.route.filter(r=>!r.been||o.over),o.out].map(at);
+    if(!finding&&!routeOff)S.plan.stops.forEach((o,i)=>{const hot=peek===stopKey(o);if(o===now||!hot&&!['all','mine'].includes(mode))return;const way=[...(o.walk?[]:[o.lz]),...o.route.filter(r=>!r.been||o.over),o.out].map(at);
       cx.beginPath();way.forEach((p,j)=>j?cx.lineTo(...p):cx.moveTo(...p));cx.lineJoin='round';cx.lineWidth=hot?6:4;cx.strokeStyle='#000a';cx.stroke();cx.lineWidth=hot?3.5:1.8;cx.strokeStyle=hot?'#ffffff':'#c3c9bbb0';cx.setLineDash(hot?[]:[6,5]);cx.stroke();cx.setLineDash([]);
       const p=way[o.walk?0:1]||way[0];if(!inside(p))return;const y=p[1]-20;shadow(1);disc(p[0],y,hot?15:12,'#0c0e0b');shadow(0);disc(p[0],y,hot?13:10.5,hot?'#fff':'#c3c9bb');cx.fillStyle='#12140e';cx.font='700 '+(hot?15:13)+'px Bahnschrift';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(i+1,p[0],y+.5);cx.textAlign='left';cx.textBaseline='alphabetic';
       hits.push({k:'t'+i,x:p[0],y,r:15,tip:['Trip '+(i+1)+' to '+region(o.region),'Click to see it'],act:()=>openTrip(o)});if(hot)labels.push({t:region(o.region),x:p[0],y,rx:18,ry:18,c:'#fff',f:'600 15px Bahnschrift',pr:-2})});
@@ -838,10 +1004,11 @@ function draw(){
       spread(onWay.has(id)&&quiet?[]:pts,(g,p)=>{const k='q'+id+cell(g),r=lit(k)?9:7;shadow(1);disc(p[0],p[1],r+1.5,'#1d1300');shadow(0);disc(p[0],p[1],r,own.length?'#ffab2e':'#171a14');if(own.length&&!guess(t))disc(p[0],p[1],r-4.5,'#1d1300');else{disc(p[0],p[1],r,'#ffab2e');disc(p[0],p[1],r-2,'#171a14')}
         if(g===best||px>30||lit(k))labels.push({t:t.name+(guess(t)||!own.length&&t.hand.length?', maybe here':own.length?'':', somewhere here'),x:p[0],y:p[1],rx:r+3,ry:r+3,c:'#f0c98a',f:'600 12.5px Bahnschrift',pr:lit(k)?0:mode==='mine'?-.5:2});
         hits.push({k,x:p[0],y:p[1],r:r+5,tip:[t.name,guess(t)?'A good place to look. The game marks no place for it':own.length?g.text||'One of your quests':'Exact place not known, somewhere around here'],act:()=>openTask(id)})})}
-    if(now){const mine=[now,...now.then].flatMap(s=>s.goals);
+    if(now){for(const g of getAll([...new Set(now.route.filter(r=>!r.been).flatMap(r=>r.tasks))])){const p=at(g);if(!inside(p))continue;const k='get'+g.kind+cell(g)+g.task;badge(p[0],p[1],lit(k)?13:10.5,'#f3ead2',g.kind,{ink:'#1d1300'});if(px>45||lit(k))labels.push({t:g.kind==='lock'?'Door code':g.name,x:p[0],y:p[1],rx:13,ry:13,c:'#f3ead2',f:'600 12.5px Bahnschrift',pr:1});hits.push({k,x:p[0],y:p[1],r:13,tip:[g.kind==='lock'?'Door code for '+S.tasks[g.task].name:g.name,g.text],act:()=>openTask(g.task)})}
+     const mine=[now,...now.then].flatMap(s=>s.goals);
       if(!quiet||near)spread(mine.filter(g=>!now.route.some(r=>Math.hypot(at(r)[0]-at(g)[0],at(r)[1]-at(g)[1])<15)),(g,p)=>{const k='g'+g.text+cell(g);pin(p,{k,size:lit(k)?27:23,tip:[S.tasks[g.task].name,g.text],act:()=>openTask(g.task)})});
       if(now.back&&now.back.name){const c=now.back,p=at(c);if(inside(p)){if(quiet)labels.push({t:(c.take?'Take ':'Come back at ')+c.name,x:p[0],y:p[1],rx:15,ry:16,c:'#a9c8ff',f:'600 14px Bahnschrift',pr:-1});if(quiet){badge(p[0],p[1],14,OWN[c.owner][1],'cop',{square:1,ink:'#fff',edge:'#fff'});block(p[0],p[1],15);hits.push({k:'back',x:p[0],y:p[1],r:14,tip:['Outpost '+c.name,c.take?'Take it first, then you come back here if you die':'You come back here if you die'],act:()=>go(c,3)})}}}
-      const left=now.route.filter(r=>!r.been||now.over);[...left.entries()].reverse().forEach(([i,r])=>{const p=at(r),k='r'+i;if(!inside(p))return;const q=r.tasks.map(t=>S.tasks[t].name);labels.push({t:q[0]+(q.length>1?' +'+(q.length-1):''),x:p[0],y:p[1]-18,rx:17,ry:20,c:'#ffd595',f:'600 14px Bahnschrift',pr:-1});pin(p,{k,size:lit(k)?37:33,n:i+1,tip:['Stop '+(i+1)+', cell '+cell(r),r.tasks.map(t=>S.tasks[t].name).join(', ')],act:()=>openStop(r,i)})})}}
+      const left=now.route.filter(r=>!r.been||now.over);[...left.entries()].reverse().forEach(([i,r])=>{const p=at(r),k='r'+i;if(!inside(p))return;const q=r.tasks.map(t=>S.tasks[t].name),dos=r.tasks.map(t=>openAt(now,r,t)),n1=dos.flat().length-1;labels.push({t:q[0]+(q.length>1?' +'+(q.length-1):''),x:p[0],y:p[1]-18,rx:17,ry:20,c:'#ffd595',f:'600 14px Bahnschrift',pr:i?-1:-2,sub:!i||lit(k)||px>20?[...wrap2(dos[0][0].text),...(n1?['and '+n1+' more here']:[])]:null});pin(p,{k,size:lit(k)?37:33,n:i+1,tip:['Stop '+(i+1)+', cell '+cell(r),r.tasks.map((t,j)=>(q.length>1||1?q[j]+'\n':'')+dos[j].map(g=>'• '+g.text).join('\n')).join('\n')+'\nClick for pictures'],act:()=>openStop(r,i)})})}}
 
   // close in: every single container that can hold what a quest wants
   if(on.tasks&&!finding&&px>(quiet?110:55))for(const[id,t]of Object.entries(S.tasks))for(const h of t.hunts||[])for(const[x,y,name]of h.pts||[]){const p=at({x,y});if(!inside(p))continue;
@@ -864,7 +1031,12 @@ function draw(){
   for(const[n,r]of Object.entries(L.regions)){const p=at(r);if(inside(p,90))labels.push({t:region(n),x:p[0],y:p[1],rx:0,ry:0,c:'#fff',f:'600 '+(px>18?19:16)+'px Bahnschrift',pr:1,mid:true})}
 
   // names: placed most important first, and only where there is free room
+  const SUB='500 13px "Segoe UI",sans-serif';
   for(const l of labels.sort((a,b)=>a.pr-b.pr)){cx.font=l.f;const w=cx.measureText(l.t).width,h=parseInt(l.f.slice(4))*1.05;
+    if(l.sub){cx.font=SUB;const w2=Math.max(w,...l.sub.map(t=>cx.measureText(t).width)),tall=l.sub.length*16;let put=false;
+      for(const[ox,oy]of[[l.rx,h*.34],[-l.rx-w2,h*.34],[-w2/2,l.ry+h*.8],[-w2/2,-l.ry-tall]]){const x=l.x+ox,y=l.y+oy,b=[x-5,y-h*.95,x+w2+5,y+tall+5];if(b[0]<4||b[2]>W-4||taken.some(t=>t[0]<b[2]&&t[2]>b[0]&&t[1]<b[3]&&t[3]>b[1]))continue;
+        taken.push(b);cx.fillStyle='#0d100bd9';cx.beginPath();cx.roundRect(b[0]-2,b[1]-1,b[2]-b[0]+4,b[3]-b[1]+2,7);cx.fill();text(l.t,x,y,l.c,l.f);l.sub.forEach((t,i)=>{cx.font=SUB;cx.fillStyle='#eef0e8';cx.fillText(t,x,y+16*(i+1))});put=true;break}
+      if(put)continue}
     const spots=l.mid?[[-w/2,0],[-w/2,-26],[-w/2,26],[-w/2,-46],[-w/2,46],[-w-30,0],[30,0]]:[[l.rx,h*.34],[-l.rx-w,h*.34],[-w/2,l.ry+h*.8],[-w/2,-l.ry]];
     for(const[ox,oy]of spots){const x=l.x+ox,y=l.y+oy,b=[x-2,y-h*.85,x+w+2,y+h*.22];if(taken.some(t=>t[0]<b[2]&&t[2]>b[0]&&t[1]<b[3]&&t[3]>b[1]))continue;taken.push(b);text(l.t,x,y,l.c,l.f);break}}}
 
@@ -899,7 +1071,7 @@ function openPlace(h){
   open(h.name,'Near '+region(h.region)+', cell '+cell(h),[...(lz?[row('lz','var(--lz)','Land at '+lz.name,far(gap(lz,h)))]:[]),...Object.entries(boxes).sort((a,b)=>order.indexOf(a[1].kind)-order.indexOf(b[1].kind)||b[1].n-a[1].n).map(([n,b])=>row(b.kind,colour[b.kind],n,'×'+b.n))]);draw()}
 function openLz(z){sel=z;const st=S.lz[z.name],near=L.hotspots.map(h=>[h,gap(h,z)]).filter(h=>h[1]<12).sort((a,b)=>a[1]-b[1]).slice(0,3);
   open(z.name,'Cell '+cell(z)+(S.position?', '+far(gap(S.position,z))+' from you':''),[st==='open'?row('check','var(--you)',whoHas(z)||'Unlocked, you can fly here'):st==='mate'?row('team','#35d9f0',whoHas(z)):st==='locked'?row('lock','var(--go)','Not unlocked yet, it is missing from your in-game map'):row('find','var(--dim)','Not checked yet. Zoom in here on your in-game map'),...near.map(([h,d])=>row('star','var(--soft)',h.name,far(d)))],canFly(z)&&canEdit(picked())?[picked().walk||picked().lz.name===z.name?null:button('btn main',()=>{shut();change({do:'lz',name:z.name},'You land at '+z.name+'.')},'Land here'),picked().out.name===z.name?null:button('btn',()=>{shut();change({do:'out',name:z.name},'You fly out from '+z.name+'.')},'Fly out from here')].filter(Boolean):[]);draw()}
-function openTask(id){const t=S.tasks[id];sel=null;open(t.name,[t.vendor,region(t.region)].filter(Boolean).join(', '),t.goals.slice(0,8).map(g=>row('task','var(--go)',g)),[picked()&&canEdit(picked())&&!onTrip(picked(),id)&&spotsOf(t).length&&['active','available','theirs'].includes(t.status)?button('btn main',()=>{shut();addTo(id)},svg('plus',14),'Add to my trip'):null,button('btn',()=>show(id),svg('find',15),'Pictures and notes'),(()=>{const a=link(t);a.className='btn';a.textContent='Open guide page';return a})()].filter(Boolean));const p=taskPics(id,spotsOf(t));if(p)$('card').querySelector('.sub').after(p);draw()}
+function openTask(id){const t=S.tasks[id];sel=null;open(t.name,[t.vendor,region(t.region)].filter(Boolean).join(', '),(spotsOf(t).length&&!guess(t)?withSteps(spotsOf(t),t).slice(0,12).map(g=>row('task','var(--go)',g.text,g.x!=null?cell(g):'')):t.goals.slice(0,8).map(g=>row('task','var(--go)',g))),[picked()&&canEdit(picked())&&!onTrip(picked(),id)&&spotsOf(t).length&&['active','available','theirs'].includes(t.status)?button('btn main',()=>{shut();addTo(id)},svg('plus',14),'Add to my trip'):null,button('btn',()=>show(id),svg('find',15),'Pictures and notes'),(()=>{const a=link(t);a.className='btn';a.textContent='Open guide page';return a})()].filter(Boolean));const p=taskPics(id,spotsOf(t));if(p)$('card').querySelector('.sub').after(p);draw()}
 async function find(id){
   if(finding?.id===id)return stopFind();
   const spots=await(await fetch('/find/'+id)).json();finding={id,name:S.items[id],spots};clusterKey='';$('card').hidden=true;sel=null;
@@ -910,7 +1082,7 @@ function controls(){
   const n={lz:L.lz.length,locks:L.doors.length,tasks:null};for(const l of L.top_loot)n[l.kind]=(n[l.kind]||0)+1;
   $('layers').hidden=!!finding||calm();
   $('layers').replaceChildren(...[['tasks','Tasks','#ffab2e','task'],['lz','LZs','#ffe838','lz'],['locks','Locked doors','#f3ead2','key'],['pvp','PvP','#ff4257','pvp'],['cop','Outposts','#4b95ff','cop'],...KINDS.map(k=>[...k,k[0]])].map(([k,t,c,i])=>{const b=button('',()=>{on[k]=!on[k];store('layers',on);clusterKey='';controls();draw()},svg(i,17),el('span','',t));if(n[k])b.title=n[k]+' on the map';b.style.setProperty('--c',c);b.setAttribute('aria-pressed',on[k]);return b}));
-  $('view').replaceChildren(...[['all','Whole map'],['mine','My quests'],['trip','This trip'],['follow','Follow me']].map(([m,t])=>{const b=button('',()=>{sel=null;frame(m)},t);b.setAttribute('aria-pressed',mode===m&&!moved);return b}),...(L.sites.some(s=>s.ready)?[button('',()=>enter(L.sites.filter(s=>s.ready).sort((a,b)=>gap(a,cellAt())-gap(b,cellAt()))[0].id,false),'3D')]:[]));
+  $('view').replaceChildren(...[['all','Whole map'],['mine','My quests'],['trip','This trip'],['follow','Follow me']].map(([m,t])=>{const b=button('',()=>{sel=null;frame(m)},t);b.setAttribute('aria-pressed',mode===m&&!moved);return b}),...(S.plan.stops.length?[(()=>{const b=button('rt',()=>{routeOff=!routeOff;sel=null;peek=null;$('card').hidden=true;controls();render();draw()},svg('route',15),routeOff?'Show route':'Hide route');b.title=routeOff?'Put your route back on the map':'Take your route off the map, to look at other things';return b})()]:[]),...(L.sites.some(s=>s.ready)?[button('',()=>enter(L.sites.filter(s=>s.ready).sort((a,b)=>gap(a,cellAt())-gap(b,cellAt()))[0].id,false),'3D')]:[]));
   const mid=f=>()=>zoomAt(f,cv.clientWidth/2,cv.clientHeight/2,true);
   $('zoom').replaceChildren(...[['plus','Zoom in',mid(1.7)],['minus','Zoom out',mid(1/1.7)],['me','Go to where you are',()=>S.position&&(sel=null,frame('follow'))]].map(([i,t,f])=>{const b=button('',f,svg(i,18));b.title=t;b.setAttribute('aria-label',t);return b}))}
 let press=null;
@@ -930,9 +1102,9 @@ addEventListener('keydown',e=>{if(showing&&!/INPUT|TEXTAREA/.test(e.target.tagNa
 new ResizeObserver(()=>draw()).observe(cv);
 
 // ---------------------------------------------------------------- keep in step with the game
-function render(){head();if(flightKey!==undefined)flight();const k=JSON.stringify([S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
+function render(){head();if(flightKey!==undefined)flight();const k=JSON.stringify([routeOff,went&&[went.to,went.no],S.steps,S.away,S.tasks_read,S.map_read&&Math.floor((S.now-S.map_read)/60),S.left,S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
 let busy=false;
-async function poll(){if(busy)return;busy=true;try{if(!L){L=await(await fetch('/layers')).json();S=await(await fetch('/state')).json();controls()}else S=await(await fetch('/state')).json();S.fix=S.position;scanning();place();render();news()}
+let howtoAt;async function poll(){if(busy)return;busy=true;try{if(!L){L=await(await fetch('/layers')).json();S=await(await fetch('/state')).json();controls()}else{S=await(await fetch('/state')).json();if(S.howto!==howtoAt){howtoAt=S.howto;L=await(await fetch('/layers')).json();drawn=''}}howtoAt=S.howto;S.fix=S.position;noteFlight();scanning();place();render();news()}
   catch(e){const n=$('note');n.textContent=e instanceof TypeError&&/fetch/i.test(e.message)?'The helper has stopped. Start it again from its desktop shortcut.':'Something went wrong in this window: '+e.message;n.className='bad'}finally{busy=false}}
 document.fonts.load('600 14px Bahnschrift').finally(poll);setInterval(poll,1500);
 
@@ -996,18 +1168,22 @@ const byPlace=p=>'near '+nearRegion(p),clock=n=>Math.floor(n/60)+':'+String(n%60
 const preflight=s=>s&&S.position&&!s.walk&&!s.over&&!s.leave&&!S.guess?.flying&&gap(S.position,s.lz)>4;
 let flightKey='',flightAll=0,flightTo='';
 function flight(){
-  const b=$('flight'),f=S.guess?.flying,s=picked(),pre=!f&&preflight(s);
+  const b=$('flight'),f=S.guess?.flying,s=picked(),o=!f&&S.order,pre=!f&&!o&&!routeOff&&preflight(s);
   if(!f)flightAll=0;
-  if(!f&&!pre||finding||inTown!=null){b.hidden=true;flightKey='';return}
+  if(!f&&!o&&!pre||finding||inTown!=null){b.hidden=true;flightKey='';return}
   b.hidden=false;b.classList.toggle('low',!$('layers').hidden&&$('layers').offsetHeight>0);
   const todo=s?s.route.filter(r=>!r.been):[],walk=(from,p)=>far(gap(from,p))+' '+wayTo(from,p),what=p=>p.tasks.map(t=>S.tasks[t].name).slice(0,2).join(' and ');
+  if(o){const same=s&&o.to===s.lz.name,home=/^base/i.test(o.to),k='order'+o.from+o.to+o.mate+todo.length;if(k!==flightKey){flightKey=k;
+      b.replaceChildren(chip('heli','var(--you)'),el('div','',el('b','',o.mate?'Your teammate\u2019s helicopter to ':'Your helicopter to ',el('em','',o.to.toUpperCase())),el('span','where'),
+        home?el('span','then','Going home. Hand in your quests and loot.'):same&&todo[0]?el('span','then','After landing: '+walk(s.lz,todo[0])+' to '+what(todo[0])):s&&!same?el('span','other','Your trip starts at '+s.lz.name.toUpperCase()+', '+far(gap(o,s.lz))+' from there'):null),el('div','left'),el('i'))}
+    b.querySelector('.where').textContent=(o.left?'Picks you up at ':'Waiting at ')+o.from+'. The helper sees by itself when you leave';b.querySelector('.left').textContent=o.left?clock(o.left):'';b.querySelector('i').style.width='0';return}
   if(pre){const k='pre'+whoHas(s.lz)+s.lz.name+cell(S.position)+todo.length;if(k===flightKey)return;flightKey=k;
     b.replaceChildren(chip('heli','var(--you)'),el('div','',el('b','','Fly to ',el('em','',s.lz.name.toUpperCase())),el('span','',walk(S.position,s.lz)+' of you, '+byPlace(s.lz)+'. '+(whoHas(s.lz)||'Pick '+s.lz.name.toUpperCase()+' on your in-game map')+'.'),todo[0]?el('span','then','After landing: '+walk(s.lz,todo[0])+' to '+what(todo[0])):null),button('btn',()=>{moved=true;sel=null;glide(fitTo([S.position,s.lz,...todo.slice(0,1)]));controls()},svg('map',14),'Show flight'));return}
   flightAll=Math.max(flightAll,f.left+1);const known=f.x!=null,home=/^base/i.test(f.to||''),k=f.to+cell(s?.lz||{x:0,y:0})+todo.length;
   if(k!==flightKey){flightKey=k;const next=known&&todo.length?todo.reduce((a,r)=>gap(f,r)<gap(f,a)?r:a):null,same=s&&f.to===s.lz.name,to=same?todo[0]:next;
     b.replaceChildren(chip('heli','var(--you)'),el('div','',el('b','','Flying to ',el('em','',(f.to||'a place not read yet').toUpperCase())),el('span','where'),
       home?el('span','then','Going home. Hand in your quests and loot.'):to?el('span',same?'then':'other',same?'After landing: '+walk(f,to)+' to '+what(to):'Your trip starts at '+s.lz.name.toUpperCase()+'. From here the nearest stop is '+walk(f,to)+': '+what(to)):null),el('div','left'),el('i'))}
-  b.querySelector('.where').textContent=known?walk(S.position,f)+' from here'+(home?'':', '+byPlace(f)):'Open your in-game map so the helper can read where';
+  b.querySelector('.where').textContent=known?(f.guess?'About ':'')+walk(S.position,f)+' from here'+(home?'':', '+byPlace(f)):'Open your in-game map so the helper can read where';
   b.querySelector('.left').textContent=clock(f.left);b.querySelector('i').style.width=Math.min(100,100*(1-f.left/flightAll))+'%'}
 // What has to be on screen in the air: you, where you land, and the first stop there.
 const flightView=()=>{const f=S.guess.flying,s=picked(),t=s?s.route.filter(r=>!r.been):[],n=t.length?t.reduce((a,r)=>gap(f,r)<gap(f,a)?r:a):null;return fitTo([S.position,f,...(n&&gap(f,n)<15?[n]:[])],4)};
@@ -1018,7 +1194,7 @@ function looked(l){const k=l?JSON.stringify(l):'';if(k===lookKey)return;lookKey=
   const say={keep:'Keep it',later:'Keep it for later',sell:'Take it to sell',small:l.slots>1?'Leave it, low value for '+l.slots+' slots':'Leave it, low value',none:'No known use'}[l.do];
   b.replaceChildren(el('b','',l.name),el('span','do',say),...l.why.map(w=>el('span','',w)),...(l.price?[el('span','','Sells for about '+money(l.price)+(l.slots>1?', '+money(l.price/l.slots)+' a slot':''))]:[]))}
 async function where(){
-  try{if(S&&!document.hidden){const both=await(await fetch('/me')).json(),g=both.me;looked(both.look);
+  try{if(S&&!document.hidden){const both=await(await fetch('/me')).json(),g=both.me;looked(both.look);if(S)S.order=both.order;
     mates=both.team;matesAt=performance.now();if(mates.route!==teamRoute){const first=teamRoute===undefined;teamRoute=mates.route;if(!first){pickKey=null;await poll();tab='trip';say('Your teammate shared this route with you.');frame('trip')}}
     if(g){if(!me||g.since!==me.since){trail=[];shown=null}                       // your map just gave the true spot
       me=g;if(!shown)shown={x:g.x,y:g.y,h:g.heading??0};

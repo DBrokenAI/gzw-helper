@@ -16,6 +16,8 @@ WRONG = {
     "when-a-tree-falls": [(141.23, 132.25)],                                # the road south of the Sawmill
     "hacking-to-the-limit": [(207.44, 138.9)],                              # Pha Lang Airfield, not Ban Pa
     "its-like-cutting": [(198.34, 129.83)],                                 # the Sawmill's toilet, not Tiger Bay
+    "cache-retrieval-gunny-quest-1a": [(199.96, 163.57)],                   # the contractor lies beside the cache
+    "cache-retrieval-gunny-quest-1b": [(172.36, 119.87)],
     "cache-retrieval-gunny-quest-1c": [(172.36, 119.87)],                   # Kiu Vongsa, not Nam Thaven
 }
 WRONG |= {t: [(142.6, 130.54)] for t in ("chameleon-g3-zh", "chameleon-glock-18c-wb", "chameleon-sa-vz-58-bd", "chameleon-aug-a3-ds",

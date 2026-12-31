@@ -65,8 +65,8 @@ def number(v, low, high):
 
 
 class Team:
-    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: []):
-        self.quests, self.zones, self.told = quests, zones, lambda x, y: None
+    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: [], order=lambda: None):
+        self.quests, self.zones, self.order, self.told = quests, zones, order, lambda x, y: None
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
         self.secret, self.path, self.v = None, [], (0, 0)
@@ -148,10 +148,11 @@ class Team:
                     self.tell({"r": None})
                 # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
                 q, here = self.quests(), {i for i, m in list(self.mates.items()) if m["at"]}
-                lz = self.zones()
-                if here and (q, lz, here) != told or time.time() - told_at > 30:
-                    told, told_at = (q, lz, here), time.time()
-                    self.tell({"r": None, "z": lz, "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
+                lz, o = self.zones(), self.order()
+                fly = o and (o[0], o[1], round(o[2] / 4))
+                if here and (q, lz, here, fly) != told or time.time() - told_at > 30:
+                    told, told_at = (q, lz, here, fly), time.time()
+                    self.tell({"r": None, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
@@ -258,7 +259,10 @@ class Team:
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
                 if d.get("z") is not None:              # the landing zones they have unlocked
                     self.mates[who]["z"] = [z for z in d["z"][:120] if z in {l["name"] for l in self.guide["lz"]}]
+                    f, names = d.get("f"), {l["name"] for l in self.guide["lz"]} | {"Base Camp"}
+                    self.mates[who]["f"] = (f[0], f[1], time.time() + number(f[2], -600, 1200)) if f and f[0] in names and f[1] in names else None
                 elif old and "z" in old:
+                    self.mates[who]["f"] = old.get("f")
                     self.mates[who]["z"] = old["z"]
                 s = d.get("s")
                 hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
@@ -288,6 +292,13 @@ class Team:
                     for t, s in (m.get("q") or {}).items():
                         out[t] = "active" if "active" in (s, out.get(t)) else s
         return out
+
+    def ordered(self):
+        """The helicopter a teammate ordered last: (from, to, when it picks up), or None."""
+        with self.lock:
+            now = time.time()
+            all_ = [m["f"] for m in self.mates.values() if now - m["at"] < GONE and m.get("f") and now < m["f"][2] + 75]
+        return max(all_, key=lambda f: f[2], default=None)
 
     def unlocked(self):
         """{landing zone: how many teammates have it}, and how many teammates told theirs."""

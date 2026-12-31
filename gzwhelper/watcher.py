@@ -1,4 +1,5 @@
 """Looks at the game window about once a second and updates the memory."""
+import re
 import threading
 import time
 from pathlib import Path
@@ -6,13 +7,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import capture, fit, hud, loot, mapread, readers, screens
+from . import capture, fit, flight, hud, lobby, loot, mapread, progress, questmap, readers, screens
 from .practice import Practice
 from .scan import Scan
-from .track import Tracker
+from .track import MOVING, Tracker
 
 
 class Watcher(threading.Thread):
+    order = told_order = None                       # the helicopter you ordered
+    mate_order = staticmethod(lambda: None)         # or a teammate did
+
     def __init__(self, guide, state, matcher, items, root):
         super().__init__(daemon=True)
         self.guide, self.state, self.matcher, self.items = guide, state, matcher, items
@@ -37,6 +41,15 @@ class Watcher(threading.Thread):
         self.fit, self._sought, self._dark, self.seen = fit.Fit(state.d.get("fit")), 0.0, None, {}
         self._prev = self._done = self._scale = self._late = None
         self._wait_until = 0.0
+        self._takeoff = self._air_shot = self._full = None
+        self._said = {}
+        self._full_at, self.notes_dir = 0.0, Path(root) / "data" / "notices"
+        self.progress, self.steps_of = progress.Progress(state), lambda t: guide["tasks"][t]["spots"]
+        self._air_at, self._no_line, self.flights = 0.0, 0, flight.Notes(Path(root) / "data" / "flights")
+        self.quest_places, self._quests_at = dict, 0.0              # the app says where each quest's mark belongs
+        self._by_menu = None                                          # the order of a flight only the menu told about
+        self._dead, self._dead_at, self._reborn = None, 0, 0          # the screen after you were killed, and when you came back
+        self.away, self._menu_at, self._back = None, 0.0, 0         # "menu" or "closed" while you are not in a raid
 
     def run(self):
         cap = None
@@ -54,6 +67,7 @@ class Watcher(threading.Thread):
                     found = capture.find_game_window()
                     if not found:
                         self.note, self.tab = "Waiting for the game to start", None
+                        self.leave("closed")
                         self.stop_flag.wait(3)
                         continue
                     cap = self.cap = capture.GameCapture(found[0], 90)
@@ -77,6 +91,11 @@ class Watcher(threading.Thread):
                         self.track.landed = None
                     if self.tab is None:
                         self.find_compass(self.fit.game(frame), time.time())
+                    self.where(frame, time.time())
+                    self.died(frame, time.time())
+                    if self.away and not (self._dark and time.time() - self._dark > 10):
+                        self.note = "In the main menu"
+                    elif self.tab is None:
                         if self._dark and time.time() - self._dark > 10:
                             self.note = "The game's picture is black. If this stays, set the game to Borderless or Windowed"
                         elif not self.fit.sure(frame) and abs(frame.shape[1] / frame.shape[0] - 16 / 9) > .01 and time.time() - self._heading_at > 3:
@@ -90,6 +109,63 @@ class Watcher(threading.Thread):
                 self.stop_flag.wait(3)
         if cap:
             cap.stop()
+
+    def leave(self, how):
+        """You are out of the raid: the last place says nothing about where you start next."""
+        if self.away != how:
+            if not self.away:
+                self.track.lose()
+                self.order = self.told_order = None
+                self.state.d["left"] = time.time()
+                self.progress.forget_codes()
+                self.state.save()
+            self.away, self._back = how, 0
+
+    def where(self, frame, now):
+        """In a raid or not? The main menu says no. Only the compass or a menu of the raid says yes again,
+        so loading screens in between change nothing."""
+        here = now - self._heading_at < 1 or self.tab in ("map", "character", "vendors", "hideout", "tasks")
+        if self.away:
+            self._back = self._back + 1 if here else 0
+            if self._back >= 2:
+                self.away = None
+            elif self.away == "closed" and not here:
+                self.leave("menu")
+        elif not here and self.tab is None and now - self._heading_at > 2 and now - self._menu_at > 2.5:
+            self._menu_at = now
+            if lobby.main_menu(self.ocr, frame):
+                self.leave("menu")
+
+    def died(self, frame, now):
+        """You were killed: from then on you are where you respawn, not where you were."""
+        if self.tab is None and now - self._heading_at > .5 and lobby.killed(frame):
+            if now - self._dead_at > 1:
+                self._dead_at = now
+                names = lobby.respawn(self.ocr, frame)
+                if names:
+                    self._dead = now, names
+                    self.order = self.told_order = self._takeoff = None
+        elif self._dead:                                # that screen is gone: you are back
+            (at, names), self._dead = self._dead, None
+            spot = next((p for n in names[:1] if (p := self.spawn(n))), None)
+            if spot:
+                self.moved(spot, at, 150)
+            else:
+                self.track.lose()
+            self._reborn = now
+
+    def spawn(self, name):
+        """Where a respawn button brings you: base camp or one of your outposts."""
+        plain = readers._plain(name)
+        base = self.state.d["places"].get("base")
+        if plain.startswith("base"):
+            return tuple(base) if base else None
+        return next(((o["x"], o["y"]) for n, o in list(self.state.d["outposts"].items()) if readers._plain(n) == plain), None)
+
+    def moved(self, spot, now, loose):
+        self.track.hint(*spot, now, loose)
+        self.state.see_position([round(v, 2) for v in spot], now, flew=True)
+        self.state.save()
 
     def fitted(self, raw, now):
         """The menus as they look on the screen the readers were built on."""
@@ -115,7 +191,7 @@ class Watcher(threading.Thread):
             self.state.save()
         if tab not in ("map", "tasks", "character", "hideout", "vendors"):
             on = now - self._heading_at < 3
-            self.note = "In the air" if self.track.flight else "Watching" if not on else "Following you by compass" if self.track.fixed else "Open your map once so the helper knows where you start"
+            self.note = "In the air" if self.track.flight else "Your helicopter is on its way" if self.coming(now) else "Watching" if not on else "Following you by compass" if self.track.fixed and self.track.blind < 900 else "Open your map once so the helper knows where you start"
             self._prev = None
             return False
         # Read only once the picture has settled, and only if it changed.
@@ -124,6 +200,7 @@ class Watcher(threading.Thread):
         self._prev = small
         if tab == "map" and self._scale and self._done and np.abs(small - self._done[1]).mean() < 0.35:
             self.fights(mapread.normalise(frame), now)      # a new circle is too small to count as a change
+            self.steps_on_map(mapread.normalise(frame), now)
             marks = mapread.places(mapread.greens(mapread.normalise(frame))[2], self._scale)       # your squad walking on
             if marks:
                 self.squad(marks, now)
@@ -159,9 +236,18 @@ class Watcher(threading.Thread):
                 if frame is None or at == seen:
                     continue
                 seen = at
-                if screens.active_tab(self.fit.menu(frame)) is None:
+                menu = self.fit.menu(frame)
+                tab = screens.active_tab(menu)
+                if at - self._full_at > .5 and (top := progress.toast_at(menu)) is not None:
+                    y0, (_, y1, x0, x1) = top, progress.TOAST
+                    self._full_at, self._full = at, (at, menu[y0:y1, x0:x1].copy())
+                if tab is None:
                     self.walk(self.fit.game(frame), at)
                 else:
+                    self.left_camp(at, screens.at_camp(menu))
+                    if tab == "map":
+                        y0, y1, x0, x1 = mapread.AIR
+                        self._air_shot = at, menu[y0:y1, x0:x1].copy()
                     self._views, self.track.go = [], 0
             except Exception as e:
                 self.error = f"{type(e).__name__}: {e}"
@@ -180,6 +266,7 @@ class Watcher(threading.Thread):
         move = hud.motion(old[1], view, now - old[0]) if old else None
         rate = move and round(move[1], 1)
         self.track.step(now, heading, move)
+        self.boarding(now, view, heading, move)
         self.scan.see(now, frame, view, heading, rate, self.track.guess())
         if heading is None or loot.prompt_open(frame):
             self._shot = (now, frame, heading is not None)
@@ -195,6 +282,26 @@ class Watcher(threading.Thread):
         ocr = None
         while not self.stop_flag.wait(.12):
             shot, self._shot = self._shot, None
+            air, self._air_shot = self._air_shot, None
+            full, self._full = self._full, None
+            if full:
+                try:
+                    if ocr is None:
+                        from .ocr import Ocr
+                        ocr = Ocr(threads=1)
+                    self.message(ocr, *full)
+                except Exception as e:
+                    self.error = f"{type(e).__name__}: {e}"
+                    self.stop_flag.wait(1)
+            if air:
+                try:
+                    if ocr is None:
+                        from .ocr import Ocr
+                        ocr = Ocr(threads=1)
+                    self.ordered(ocr, *air)
+                except Exception as e:
+                    self.error = f"{type(e).__name__}: {e}"
+                    self.stop_flag.wait(1)
             if shot:
                 try:
                     if ocr is None:
@@ -204,6 +311,142 @@ class Watcher(threading.Thread):
                 except Exception as e:
                     self.error = f"{type(e).__name__}: {e}"
                     self.stop_flag.wait(1)
+
+    def steps_on_map(self, frame, now):
+        """The map marks what is done and what comes next, every time you open it."""
+        if not self._scale:
+            return
+        done, todo = (mapread.places(l, self._scale) for l in mapread.task_marks(frame))
+        self.quests_on_map(frame, now)
+        if done or todo:
+            with self.state.lock:
+                on = [t for t in self.state.d["tasks"] if self.state.status(t) == "active" and t in self.guide["tasks"]]
+            steps = [dict(s, task=t) for t in on for s in self.steps_of(t) if "x" in s]
+            self.progress.map(steps, done, todo, max(.15, 4 * abs(self._scale["ax"])), now)
+
+    def quests_on_map(self, frame, now):
+        """Which quests you have and which you could take, from the marks, so you never have to open Tasks for it."""
+        if now - self._quests_at < 1.5 or questmap.covered(frame):
+            return
+        self._quests_at, st = now, self.state
+        quests = self.quest_places()
+        with st.lock:
+            known = {t: v["status"] for t, v in st.d["tasks"].items()}
+            pos = st.d["position"]
+            covers = [(o["x"], o["y"]) for o in st.d["outposts"].values()] + [(f["x"], f["y"]) for f in st.d["fights"] if now - f["last"] < 600] + ([(pos["x"], pos["y"])] if pos else [])
+        covers += [(z["x"], z["y"] + up) for z in self.guide["lz"] for up in (0, .4)] + ([tuple(base)] if (base := st.d["places"].get("base")) else [])
+        st.see_map(*questmap.tell(questmap.marks(frame), self._scale, quests, known, covers), now)
+
+    def panel_on_map(self, frame, now):
+        """A quest you clicked on the map: the same panel with boxes as on the Tasks screen."""
+        y0, y1, x0, x1 = readers.PANEL_TITLE
+        who = self.matcher, self.state.d["faction"], self.regions
+        if any(r["t"].isupper() and self.matcher.find(r["t"], who[1], None) for r in readers.lines(self.ocr, frame, (y0, y1, x0, x1))):
+            panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who, frame=frame)
+            if panel:
+                self.state.see_panel(panel, now)
+                self.progress.panel(panel["task"], self.own_words(panel), now)
+
+    def own_words(self, panel):
+        """The steps as the guide writes them, so a letter read wrong does not matter."""
+        from rapidfuzz import fuzz, process
+        t = panel["task"]
+        known = {s["text"] for s in self.steps_of(t)}
+        out = []
+        for text, box in panel["boxes"]:
+            hit = known and process.extractOne(text, known, scorer=fuzz.ratio, score_cutoff=85)
+            if hit:
+                out.append((hit[0], box))
+        return out
+
+    def message(self, ocr, now, part):
+        """The box at the bottom right: is it about a step of your quests?"""
+        big = cv2.resize(part, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
+        rows = readers.lines(ocr, big, (0, big.shape[0], 0, big.shape[1]))
+        said = " / ".join(r["t"] for r in rows)
+        if not rows or now - self._said.get(said, 0) < 20:
+            return
+        self._said = {k: t for k, t in self._said.items() if now - t < 20} | {said: now}
+        names = {t: (v["name"], self.steps_of(t)) for t, v in self.guide["tasks"].items() if self.state.status(t) == "active"}
+        done = progress.toast(rows, names)
+        for g in done:
+            self.progress.mark(g, "notice", now)
+        if done or any(progress.WORDS.search(r["t"]) for r in rows) and not any(progress.PLACE.search(r["t"]) for r in rows):        # kept on this PC, to learn what else it can say
+            self.notes_dir.mkdir(parents=True, exist_ok=True)
+            if len(list(self.notes_dir.glob("*.jpg"))) < 200:
+                cv2.imwrite(str(self.notes_dir / f"{int(now)}{'_done' if done else ''}.jpg"), part, [1, 88])
+
+    def ordered(self, ocr, now, part):
+        """The map is open: is a helicopter on its way to you? Its line stands there from the moment you order."""
+        if now - self._air_at < (2.5 if self.order else .4):
+            return
+        self._air_at = now
+        a = mapread.read_air(ocr, part)
+        if a and a["on"] and (o := self.coming(now)) and self.destination(a["to"] or "") == o["to"]:
+            self.took_off(now + a["left"] - self.takes(o), o)       # you saw nothing of it leaving, but your map says so
+            return
+        if not a or a["on"]:                            # called off, or it already flew
+            self._no_line += 1
+            if self._no_line >= 2:
+                self.order = None
+                if not a:
+                    self.told_order = None
+            return
+        self._no_line = 0
+        if a["waits"] and a["to"] and a["pickup"]:
+            to, pick = self.destination(a["to"]), self.destination(a["pickup"])
+            if to and pick and to[0] != pick[0]:
+                self.order = self.told_order = {"from": pick, "to": to, "pickup": now + a["left"], "at": now}
+                g = self.track.guess(now)               # just back from the dead: you wait where it picks you up
+                if now - self._reborn < 900 and (not g or g["lost"] or flight.metres((g["x"], g["y"]), pick[1:]) > 500):
+                    self.moved(pick[1:], now, 150)
+                self._reborn = 0
+
+    def coming(self, now=None):
+        """The helicopter you may get on: yours, or one a teammate ordered. None when there is none."""
+        o = self.order or self.mate_order()
+        return o if o and not self.track.flight and not self.away and (now or time.time()) < o["pickup"] + flight.LATE else None
+
+    def telling(self):
+        """What your team hears about it. A little longer than it matters to you, so nobody misses it on board."""
+        o = self.told_order
+        return (o["from"][0], o["to"][0], o["pickup"]) if o and time.time() < o["pickup"] + flight.LATE else None
+
+    def takes(self, o):
+        return flight.seconds(o["from"][1:], o["to"][1:], self.state.d.get("pace", ()))
+
+    def took_off(self, at, o, menu=False):
+        self.track.fly(*o["from"][1:], at, self.takes(o), o["to"], guess=True)
+        self.order = self._takeoff = None
+        self._by_menu = o if menu else None
+
+    def left_camp(self, now, camp):
+        """You sat in a menu while the helicopter left: outside base camp the menu has fewer tabs."""
+        o = self.coming(now)
+        if o and not camp and o["from"][0] == "Base Camp" and now > o["pickup"] - flight.EARLY:
+            self.took_off(now, o, True)
+        elif camp and self._by_menu and self.track.flight:      # you did not get on after all
+            (_, x, y), self._by_menu = self._by_menu["from"], None
+            self.track.hint(x, y, now, 60)
+
+    def boarding(self, now, view, heading, move):
+        """Notices that the helicopter left with you."""
+        o = self.coming(now)
+        if self.track.flight and now - self.track.flight["at"] < 400 or o and now > o["pickup"] - 5:
+            self.flights.keep(now, view, heading=heading and round(heading, 1), move=move and [None if v is None else round(v, 2) for v in move], flying=bool(self.track.flight))
+        g = self.track.guess(now)
+        if not o or now < o["pickup"] - flight.EARLY or not g or g["lost"] or flight.metres((g["x"], g["y"]), o["from"][1:]) > 150 + g["off"]:
+            self._takeoff = None
+            return
+        way = flight.bearing(o["from"][1:], o["to"][1:])
+        if not self._takeoff or self._takeoff.way != way:
+            self._takeoff = flight.Takeoff(way)
+        if move is None or heading is None or move[2] <= .35:          # not measured well enough to say anything
+            return
+        left = self._takeoff.feed(now, (heading + move[0]) % 360 if move[1] > MOVING else None)
+        if left:
+            self.took_off(left, o)
+            self.flights.note(t=round(now, 2), left=round(left, 2), order=[o["from"][0], o["to"][0]])
 
     def item_look(self, ocr, now, frame, walking):
         if walking:                                     # the game view, with a prompt open
@@ -246,6 +489,8 @@ class Watcher(threading.Thread):
         if tab == "map":
             r = mapread.read_map(self.ocr, frame)
             self._scale = r["scale"]
+            self.steps_on_map(frame, now)
+            self.panel_on_map(frame, now)
             if r["mates"]:
                 self.squad(r["mates"], now)
             if r["position"]:
@@ -269,12 +514,15 @@ class Watcher(threading.Thread):
         elif tab == "tasks":
             who = self.matcher, st.d["faction"], self.regions
             rows = readers.lines(self.ocr, frame, readers.TASK_LIST)
-            st.see_tasks(readers.read_tasks_tab(rows, *who), now)
-            st.d["tasks_read"] = now
+            found = readers.read_tasks_tab(rows, *who)
+            st.see_tasks(found, now)
+            if found:                           # a bright line in the game can look like this tab for a moment
+                st.d["tasks_read"] = now
             st.see_groups(readers.read_task_groups(rows, *who), {t: v["region"] for t, v in self.guide["tasks"].items()}, now)
-            panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who)
+            panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who, frame=frame)
             if panel:
                 st.see_panel(panel, now)
+                self.progress.panel(panel['task'], self.own_words(panel), now)
             self.sample(tab, frame)
         elif tab == "character" and readers.locker_open(frame):
             items, _ = readers.read_locker(self.ocr, frame, self.items)
@@ -303,7 +551,13 @@ class Watcher(threading.Thread):
         trip = at and mapread.read_flight(self.ocr, frame)
         if not trip:
             return None
-        self.track.fly(*at, now, trip[1], self.destination(trip[0]))
+        to = self.destination(trip[0])
+        self.track.fly(*at, now, trip[1], to)
+        self.order = None
+        fast = to and flight.pace(at, to[1:], trip[1])
+        if fast:                                        # how fast yours really fly
+            self.state.d["pace"] = [*self.state.d.get("pace", []), fast][-15:]
+            self.flights.note(t=round(now, 2), seen=at, to=to[0], left=trip[1])
         return *at, now, trip[1], trip[0]
 
     def fights(self, frame, now):
