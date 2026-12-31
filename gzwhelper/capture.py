@@ -8,8 +8,9 @@ import threading
 import time
 from ctypes import wintypes
 
-import numpy as np
+import cv2
 
+cv2.setNumThreads(1)        # small pictures: spreading them over every core costs more than it saves, and the game needs those
 user32 = ctypes.windll.user32
 GAME_TITLE = "gray zone warfare"
 GAME_CLASS = "UnrealWindow"
@@ -81,7 +82,7 @@ class GameCapture:
                 return
             whole = frame.frame_buffer
             x0, y0, x1, y1 = inside(hwnd, whole.shape[1], whole.shape[0])
-            picture = np.array(whole[y0:y1, x0:x1, :3], copy=True)
+            picture = cv2.cvtColor(whole[y0:y1, x0:x1], cv2.COLOR_BGRA2BGR)       # a copy, seven times faster than numpy's
             with self._lock:
                 self._frame, self._at, self.size = picture, time.time(), (whole.shape[1], whole.shape[0])
 

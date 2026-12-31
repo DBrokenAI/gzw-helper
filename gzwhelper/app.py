@@ -28,7 +28,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.2"
+VERSION = "1.3"
 
 
 class Helper:

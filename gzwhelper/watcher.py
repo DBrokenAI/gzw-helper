@@ -22,7 +22,7 @@ class Watcher(threading.Thread):
         self.scan = Scan(Path(root) / "data" / "scans")
         self.track, self.practice = Tracker(state.d.get("track")), Practice(Path(root) / "data" / "practice")
         self._pins_at = self._heading_at = self._slow_at = 0.0
-        self._saved = 0.0
+        self._saved, self._misses = 0.0, 0
         self._slow, self._views, self.cap = (0.0, None), [], None
         self.finds = loot.Finds(state, loot.Prices(Path(root) / "data" / "prices.json"), items, guide["loot"] + guide["top_loot"])
         self._shot, self._named, self._bag_at = None, (0.0, None), 0.0
@@ -151,7 +151,7 @@ class Watcher(threading.Thread):
         if heading is None and now - self._slow[0] < 1.5:
             heading = self._slow[1]
         if heading is not None:
-            self._heading_at = now
+            self._heading_at, self._misses = now, 0
         # Compare with the picture from about a fifth of a second ago.
         old = next((v for v in reversed(self._views) if .17 <= now - v[0] < .6), None)
         self._views = [v for v in self._views if now - v[0] < .6] + [(now, view)]
@@ -208,14 +208,15 @@ class Watcher(threading.Thread):
 
     def find_compass(self, frame, now):
         """Slow reading by text, only when the quick way finds nothing."""
-        if now - self._heading_at < 1 or now - self._slow_at < (1 if self._slow[0] > now - 4 else 5):
-            return
+        if now - self._heading_at < 1 or now - self._slow_at < (1 if self._slow[0] > now - 4 else 5 if self._misses < 12 else 15):
+            return          # nothing for a minute: a lobby or a loading screen. The quick way keeps looking all the time
         self._slow_at = now
         self.compass = self.compass or hud.Compass(self.ocr)
         got = self.compass.read(mapread.normalise(frame))
         if got:
-            self._slow = (now, got[0])
+            self._slow, self._misses = (now, got[0]), 0
         else:
+            self._misses += 1
             self.fit.low = not self.fit.low         # try the other height next time
 
     def read(self, tab, frame, now):
