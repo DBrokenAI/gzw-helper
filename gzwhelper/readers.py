@@ -3,6 +3,7 @@ import re
 
 import cv2
 import numpy as np
+from rapidfuzz import fuzz
 
 from .match import FACTION_TEXT
 from .mapread import normalise
@@ -110,7 +111,7 @@ def read_task_panel(rows, matcher, faction=None, regions=()):
 def read_station(rows, items, stations):
     """The upgrade card on the Hideout screen: which station and level, and
     exactly how many of each part you have and need."""
-    from rapidfuzz import fuzz, process
+    from rapidfuzz import process
     title = next((r["t"] for r in rows if 195 < r["y"] < 215 and r["x"] < 2300 and len(r["t"]) > 2), None)
     hit = title and process.extractOne(title.lower(), list(stations), scorer=fuzz.ratio, score_cutoff=85)
     if not hit:
@@ -146,13 +147,20 @@ def _owner(frame, x, y):
     return best, float(xs.mean() + x0), float(ys.mean() + y0)
 
 
+def is_outpost(name, taken):
+    """False for the names of other things on the map, also when cut off or misread:
+    "CHAR" is Charlie 2, "GROUNI" is Ground Zero, "BAXCAMP" your base camp."""
+    n = _plain(name)
+    return len(n) >= 4 and all(fuzz.ratio(n, k[:len(n)]) < 70 and fuzz.ratio(n, k) < 70 for k in [_plain(t) for t in taken if t] + ["basecamp"])
+
+
 def read_outposts(frame, rows, scale, taken):
     """Combat outposts drawn on your map: {name: [x, y, owner, seconds locked]}."""
     if not scale:
         return {}
-    skip, out = {_plain(t) for t in taken if t} | {"camp"}, {}
+    out = {}
     for r in rows:
-        if r["s"] < 0.9 or r["x"] < MAP_VIEW[2] + 12 or not re.fullmatch(r"[A-Z]{4,}(?: [A-Z]+)?", r["t"]) or _plain(r["t"]) in skip or r["t"].startswith("BASE"):     # "BASE CAMP", often cut short
+        if r["s"] < 0.9 or r["x"] < MAP_VIEW[2] + 12 or not re.fullmatch(r"[A-Z]{4,}(?: [A-Z]+)?", r["t"]) or not is_outpost(r["t"], taken):
             continue
         mid = (r["x"] + r["x2"]) / 2
         hit = _owner(frame, mid, r["y"])
@@ -161,11 +169,15 @@ def read_outposts(frame, rows, scale, taken):
         clock = next((c["t"] for c in rows if re.fullmatch(r"\d{1,2}:\d\d", c["t"]) and abs((c["x"] + c["x2"]) / 2 - mid) < 30
                       and 0 < c["y"] - r["y"] < 40), None)
         left = int(clock.split(":")[0]) * 60 + int(clock.split(":")[1]) if clock else 0
-        out[r["t"].title()] = [round(scale["ax"] * hit[1] + scale["bx"], 1), round(scale["ay"] * hit[2] + scale["by"], 1), hit[0], left]
+        out[r["t"].title()] = [round(scale["ax"] * mid + scale["bx"], 2), round(scale["ay"] * ((r["y"] + r["y2"]) / 2 - POST[bool(clock)]) + scale["by"], 2), hit[0], left]
     return out
 
 
 MAP_VIEW = (160, 1372, 420, 2518)
+# How far above the middle of its name the true spot is, in pixels at every zoom. Solved from
+# the same places on maps at different zooms, and checked against the camps on the aerial photo.
+ANCHOR = 12             # landing zones
+POST = (19, 28.5)       # outposts, without and with a countdown under the name
 
 
 def _plain(text):
@@ -183,9 +195,9 @@ def read_places(rows, scale, guide_lz, regions):
     lz, region = {}, {}
     for r in rows:
         key, mid = _plain(r["t"]), (r["x"] + r["x2"]) / 2
-        if key in lz_names:       # the yellow marker sits just above its name
+        if key in lz_names:       # the true spot is halfway between the marker and its name
             z = lz_names[key]
-            x, y = to_x(mid), to_y((r["y"] + r["y2"]) / 2 - 24)
+            x, y = to_x(mid), to_y((r["y"] + r["y2"]) / 2 - ANCHOR)
             if abs(x - z["x"]) < 1.5 and abs(y - z["y"]) < 1.5:
                 lz[z["name"]] = [round(x, 1), round(y, 1)]
         elif key in region_names and (r["t"] != r["t"].upper() or key == "ybl1"):

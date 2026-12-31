@@ -11,6 +11,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import build_data, capture, live, share
+from .corrections import correct
+from .readers import is_outpost
 from .team import Team
 from .loot import Advice
 from .match import ItemMatcher, TaskMatcher
@@ -26,12 +28,12 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.1"
+VERSION = "1.2"
 
 
 class Helper:
     def __init__(self, root=ROOT, state_path=None):
-        self.guide = json.loads((root / "data" / "guide.json").read_text("utf8"))
+        self.guide = correct(json.loads((root / "data" / "guide.json").read_text("utf8")))
         self.align = json.loads((root / "data" / "map" / "align.json").read_text("utf8"))
         self.state = State(state_path or root / "data" / "state.json")
         self.planner = Planner(self.guide)
@@ -41,6 +43,13 @@ class Helper:
         self.dwell, self.keys = {}, None
         self.watcher = Watcher(self.guide, self.state, TaskMatcher(self.guide["tasks"]), ItemMatcher(self.guide["items"]), root)
         self.advice = Advice(self.guide, self.watcher.finds.p)
+        with self.state.lock:
+            posts = self.state.d["outposts"]
+            for name in list(posts):
+                if not is_outpost(name, self.watcher.not_outposts):     # read by an older version that took other names for outposts
+                    del posts[name]
+                elif "v" not in posts[name]:                # it also put them about 20 m too far north; the next look makes it exact
+                    posts[name] |= {"v": 2, "y": round(posts[name]["y"] - .2, 2)}
         self.team = Team(self.state, self.guide, self.watcher.track.live)
 
     def layers(self):

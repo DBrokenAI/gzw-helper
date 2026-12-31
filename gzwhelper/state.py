@@ -8,7 +8,7 @@ from pathlib import Path
 class State:
     def __init__(self, path):
         self.path, self.lock = Path(path), threading.RLock()
-        self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
+        self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
         if self.path.exists():
             try:
                 self.d.update(json.loads(self.path.read_text("utf8")))
@@ -93,7 +93,12 @@ class State:
         now = now or time.time()
         with self.lock:
             for name, (x, y, owner, left) in found.items():
-                self.d["outposts"][name] = {"x": x, "y": y, "owner": owner, "at": now, "until": now + left if left else None}
+                old = self.d["outposts"].get(name) or self.d["maybe"].get(name)
+                if not old or abs(old["x"] - x) > 1 or abs(old["y"] - y) > 1:       # new names count once read twice in the same place
+                    self.d["maybe"][name] = {"x": x, "y": y, "at": now}
+                    continue
+                self.d["maybe"].pop(name, None)
+                self.d["outposts"][name] = {"v": 2, "x": x, "y": y, "owner": owner, "at": now, "until": now + left if left else None}
 
     def see_fights(self, zones, now=None, keep=600):
         """Red circles on your map. One fight stays one entry while it lasts."""

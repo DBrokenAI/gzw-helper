@@ -1,0 +1,62 @@
+"""Every point on the map: nothing copied from another task, no made-up outposts."""
+import copy
+import json
+from math import hypot
+from pathlib import Path
+
+import cv2
+import pytest
+
+from gzwhelper import mapread, readers
+from gzwhelper.corrections import NAMED, WRONG, correct
+from gzwhelper.ocr import Ocr
+from gzwhelper.state import State
+
+ROOT = Path(__file__).resolve().parent.parent
+FIX = ROOT / "data" / "fixtures"
+RAW = json.loads((ROOT / "data" / "guide.json").read_text("utf8"))
+G = correct(copy.deepcopy(RAW))
+KNOWN = [z["name"] for z in G["lz"]] + [t["region"] for t in G["tasks"].values()]
+REAL = "Bearcat Argos Lancer Walker Atlas Thor Panther Falcon Mystic Crusader Aquila Gladiator Cobra Savanna Tomahawk Eagle Knight Wildcat Belfast Bronco Nomad Winchester".split()
+
+
+def test_wrong_spots_are_gone_and_named_places_used():
+    for t, bad in WRONG.items():
+        assert t in G["tasks"]
+        assert not any(hypot(s["x"] - x, s["y"] - y) < .1 for s in G["tasks"][t]["spots"] for x, y in bad), t
+    for t, places in NAMED.items():
+        for part, x, y in places:
+            assert any((s["x"], s["y"]) == (x, y) and part in s["text"] and not s["exact"] for s in G["tasks"][t]["spots"]), (t, part)
+    assert correct(copy.deepcopy(G)) == G
+    changed = {t for t in G["tasks"] if {s["text"] for s in G["tasks"][t]["spots"]} != {s["text"] for s in RAW["tasks"][t]["spots"]}}
+    assert changed <= set(WRONG)            # no other task lost a goal
+
+
+def test_outpost_names():
+    assert all(readers.is_outpost(n, KNOWN) for n in REAL)
+    for n in ("CHAR", "CHARLIE", "GROUNI", "BASLAMP", "BAXCAMP", "BASE CAMP", "MIDNI", "SIERR", "NOVEM", "QUEBE", "FOXTRO"):
+        assert not readers.is_outpost(n, KNOWN), n
+
+
+def test_a_new_outpost_counts_once_read_twice(tmp_path):
+    s = State(tmp_path / "s.json")
+    s.see_outposts({"Viper": [150, 150, "enemy", 0]}, 1)
+    assert not s.d["outposts"]
+    s.see_outposts({"Viper": [150.1, 150, "enemy", 0]}, 2)
+    assert s.d["outposts"]["Viper"]["owner"] == "enemy" and not s.d["maybe"]
+
+
+@pytest.mark.skipif(not (FIX / "map1.png").exists(), reason="no game pictures on this PC")
+def test_markers_stand_on_the_spot_at_every_zoom():
+    ocr, seen = Ocr(threads=2), {}
+    zones = {z["name"]: z for z in G["lz"]}
+    for n in (2, 3, 7, 8):
+        f = cv2.imread(str(FIX / f"map{n}.png"))
+        scale, rows = mapread.read_scale(ocr, f), readers.lines(ocr, f, readers.MAP_VIEW)
+        for name, (x, y) in readers.read_places(rows, scale, G["lz"], {t["region"] for t in G["tasks"].values()})["lz"].items():
+            assert hypot(x - zones[name]["x"], y - zones[name]["y"]) < .16, name
+        for name, (x, y, _, _) in readers.read_outposts(f, rows, scale, KNOWN).items():
+            seen.setdefault(name, []).append((x, y))
+    assert len(seen) >= 8 and set(seen) <= set(REAL)
+    for name, spots in seen.items():
+        assert max(hypot(a[0] - b[0], a[1] - b[1]) for a in spots for b in spots) < .15, (name, spots)
