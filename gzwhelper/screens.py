@@ -16,13 +16,14 @@ def active_tab(frame):
     s = scale_of(frame)
     y0, y1 = int(LINE_Y[0] * s), int(LINE_Y[1] * s)
     gray = frame[y0:y1].astype(np.float32).min(axis=2)
-    best = []
-    for i, name in enumerate(TABS):
-        a = int((TAB_X0 + i * TAB_W + 12) * s)
-        b = int((TAB_X0 + (i + 1) * TAB_W - 12) * s)
-        # The open tab has a bright white line under it, along its whole width.
-        best.append((float((gray[:, a:b] > 200).mean(axis=1).max()), name))
-    best.sort(reverse=True)
-    if best[0][0] > 0.85 and best[1][0] < 0.5:
-        return best[0][1]
+    for bright in (200, 130):           # on a small screen the line is thin and looks grey
+        best = []
+        for i, name in enumerate(TABS):
+            a = int((TAB_X0 + i * TAB_W + 12) * s)
+            b = int((TAB_X0 + (i + 1) * TAB_W - 12) * s)
+            # The open tab has a bright white line under it, along its whole width.
+            best.append((float((gray[:, a:b] > bright).mean(axis=1).max()), name))
+        best.sort(reverse=True)
+        if best[0][0] > 0.85 and best[1][0] < 0.5:
+            return best[0][1]
     return None

@@ -300,6 +300,34 @@ class Planner:
         if trip["unlock"] and dist(order[0], trip["unlock"]) + 1 >= order[0]["cells"]:
             trip["unlock"] = None
 
+    def shared(self, r, tasks, pos=None, details={}, outposts={}, been=(), fights=()):
+        """A teammate's route, in their order, looking like any other trip."""
+        goals = []
+        for p in r["stops"]:
+            for t in p["tasks"]:
+                near = [g for g in self._goals(t, details.get(t), pos) if dist(g, p) < .8]
+                v = self.g["tasks"][t]
+                goals += near or [{"x": p["x"], "y": p["y"], "text": (v["goals"] or [v["summary"]])[0], "task": t, "kind": "area" if p["rough"] else "goal", "exact": not p["rough"]}]
+        trip = self._stop(goals, {t for t in tasks if tasks[t] == "active"}, pos, (), fights, outposts)
+        trip["theirs"] = [t for t in trip["pick_up"] if tasks.get(t) != "available"]
+        trip["pick_up"] = [t for t in trip["pick_up"] if tasks.get(t) == "available"]
+        route = [dict(p, been=f"{p['x']:.2f},{p['y']:.2f}" in been) for p in r["stops"]]
+        past, left = [p for p in route if p["been"]], [p for p in route if not p["been"]]
+        zone = {z["name"]: z for z in self.lz}
+        lz, out, post = zone[r["lz"]], zone[r["out"]], outposts.get(r["back"])
+        take = bool(post and post["owner"] != "yours" and not past)
+        walk = bool(pos and left) and min(dist(pos, p) for p in left) <= 8
+        here = pos if walk else lz
+        back = post and dict(post, name=r["back"], take=take, cells=round(dist(here, post) if take else min(dist(post, p) for p in route), 1), way=way(here, post))
+        here = post if take else here
+        for p in left or past:
+            p["cells"], p["way"] = round(dist(here, p), 1), way(here, p)
+            here = p
+        last = here if left or not pos else pos
+        first = (left or past)[0]
+        return trip | {"region": r["region"], "then": [], "score": 0, "shared": True, "over": not left, "walk": walk, "leave": None, "unlock": None, "back": back,
+                       "route": left + past, "lz": dict(lz, cells=first["cells"], way=first["way"]), "out": dict(out, cells=round(dist(last, out), 1), way=way(last, out))}
+
     def _back(self, points, outposts, now, starts, detour):
         """Where you come back to if you die on this trip. An outpost you hold is a
         respawn point with your locker and vendors, so on a big or risky trip a

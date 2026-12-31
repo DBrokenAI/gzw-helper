@@ -43,6 +43,25 @@ def is_minimised(hwnd):
     return bool(user32.IsIconic(hwnd))
 
 
+def inside(hwnd, w, h):
+    """The part of a w x h picture of the window that is the game itself, without
+    title bar and edges: (left, top, right, bottom)."""
+    user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    old = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))      # real pixels, whatever Windows zoom is set
+    try:
+        c, f, p = wintypes.RECT(), wintypes.RECT(), wintypes.POINT(0, 0)
+        ok = user32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(c)) and user32.ClientToScreen(wintypes.HWND(hwnd), ctypes.byref(p)) \
+            and ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(f), ctypes.sizeof(f)) == 0
+    finally:
+        if old:
+            user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(old))
+    x, y = p.x - f.left, p.y - f.top
+    if ok and abs(f.right - f.left - w) <= 2 and abs(f.bottom - f.top - h) <= 2 and x >= 0 and y >= 0 and c.right > 300 and c.bottom > 200:
+        return x, y, min(x + c.right, w), min(y + c.bottom, h)
+    return 0, 0, w, h
+
+
 class GameCapture:
     """One steady capture of the game window.
 
@@ -55,20 +74,33 @@ class GameCapture:
 
         self.hwnd, self.closed = hwnd, False
         self._lock, self._frame, self._at = threading.Lock(), None, 0.0
-        cap = WindowsCapture(cursor_capture=False, draw_border=False,
-                             minimum_update_interval=every_ms, window_hwnd=hwnd)
+        self.began, self.size, self.how = time.time(), None, ""
 
-        @cap.event
         def on_frame_arrived(frame, control):
-            picture = np.array(frame.frame_buffer[:, :, :3], copy=True)
+            if time.time() - self._at < every_ms * .7 / 1000:       # where Windows cannot hold the pace itself
+                return
+            whole = frame.frame_buffer
+            x0, y0, x1, y1 = inside(hwnd, whole.shape[1], whole.shape[0])
+            picture = np.array(whole[y0:y1, x0:x1, :3], copy=True)
             with self._lock:
-                self._frame, self._at = picture, time.time()
+                self._frame, self._at, self.size = picture, time.time(), (whole.shape[1], whole.shape[0])
 
-        @cap.event
         def on_closed():
             self.closed = True
 
-        self._control = cap.start_free_threaded()
+        # Older Windows versions do not know every setting: leave out what they refuse.
+        for how in ({"cursor_capture": False, "draw_border": False, "minimum_update_interval": every_ms},
+                    {"cursor_capture": False, "draw_border": False}, {"cursor_capture": False}, {"cursor_capture": None}):
+            try:
+                cap = WindowsCapture(window_hwnd=hwnd, **how)
+                cap.event(on_frame_arrived)
+                cap.event(on_closed)
+                self._control, self.how = cap.start_free_threaded(), ", ".join(how)
+                break
+            except Exception as e:
+                problem = e
+        else:
+            raise problem
 
     def latest(self):
         """(picture, time it was taken); picture is None until the first one."""

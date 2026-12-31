@@ -10,7 +10,8 @@ from math import hypot
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import build_data, live
+from . import build_data, capture, live, share
+from .team import Team
 from .loot import Advice
 from .match import ItemMatcher, TaskMatcher
 from .paths import CODE, FROZEN, HOME as ROOT
@@ -25,6 +26,9 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
+VERSION = "1.1"
+
+
 class Helper:
     def __init__(self, root=ROOT, state_path=None):
         self.guide = json.loads((root / "data" / "guide.json").read_text("utf8"))
@@ -37,6 +41,7 @@ class Helper:
         self.dwell, self.keys = {}, None
         self.watcher = Watcher(self.guide, self.state, TaskMatcher(self.guide["tasks"]), ItemMatcher(self.guide["items"]), root)
         self.advice = Advice(self.guide, self.watcher.finds.p)
+        self.team = Team(self.state, self.guide, self.watcher.track.live)
 
     def layers(self):
         """The parts of the map that never change while the helper runs."""
@@ -56,24 +61,31 @@ class Helper:
             goals, outposts = dict(st.d["goals"]), {k: dict(v) for k, v in st.d["outposts"].items()}
             built = {k: v["next"] - 1 for k, v in st.d["stations"].items()}
             fights = [dict(f) for f in st.d["fights"]]
+            theirs = st.d.get("shared")
+        extra = {t for p in theirs["stops"] for t in p["tasks"]} if theirs else set()
         used = set(tasks) & set(g["tasks"])
-        live = [t for t in used if tasks[t] in ("active", "available", "seen")]
+        live = [t for t in used | extra if t in extra or tasks[t] in ("active", "available", "seen")]
         self.details.want(live)
         details = {t: d for t in live if (d := self.details.load(t))}
         been = self.visited(pos)
         now = [f for f in fights if time.time() - f["last"] < 600]
         key = json.dumps([tasks, pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
-                          [z["state"] for z in self.planner.lz], sorted(been), [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+                          [z["state"] for z in self.planner.lz], sorted(been), theirs, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
         if key != self.plan_key:            # planning only when something changed keeps the processor free
             self.plan_key, self.plan = key, self.planner.plan(tasks, pos, have, details, goals, built, now, outposts, been, time.time())
+            if theirs:
+                trip = self.planner.shared(theirs, tasks, pos, details, outposts, been, now)
+                key = self.plan["stops"]
+                key.insert(len(key) if trip["over"] else 0, trip)
+        used |= extra
         plan = self.plan
         items = {i for t in used for i in g["tasks"][t]["items"]} | set(have)
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
+            "team": self.team.view(), "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
             "position": pos, "guess": w.track.guess(), "checks": w.track.d["checks"][-5:], "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
-            "tasks": {t: dict(self.task(t, tasks[t], seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
+            "tasks": {t: dict(self.task(t, tasks.get(t, "theirs"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
             "keys": {k: g["keys"][k] for s in plan["stops"] for k in s["keys"]},
             "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
@@ -197,7 +209,7 @@ def handler(helper, port=PORT):
             if self.path.split("?")[0] == "/live/now.jpg" and (live.HOME / "now.jpg").is_file():
                 return self.send((live.HOME / "now.jpg").read_bytes(), "image/jpeg")
             if self.path == "/me":
-                return self.send(json.dumps({"me": helper.watcher.track.live(), "look": helper.looking()}).encode(), "application/json")
+                return self.send(json.dumps({"me": helper.watcher.track.live(), "look": helper.looking(), "team": helper.team.view()}).encode(), "application/json")
             if self.path == "/layers":
                 return self.send(json.dumps(helper.layers()).encode(), "application/json")
             m = re.fullmatch(r"/(close|wide)/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)", self.path)
@@ -218,7 +230,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
@@ -228,8 +240,41 @@ def handler(helper, port=PORT):
                 if self.path == "/scan":
                     helper.watcher.scan.switch(bool(d["on"]))
                     return self.send(b"{}", "application/json")
+                if self.path == "/share":
+                    trip = helper.plan["stops"][int(d["i"])]
+                    if trip["region"] != d["region"]:           # the plan just changed
+                        raise ValueError
+                    n = len([p for p in trip["route"] if not p["been"]]) or len(trip["route"])
+                    share.copy(f"Gray Zone route: {trip['region']}, {n} stop{'s' * (n != 1)}\n{share.pack(trip)}")
+                    sent = helper.team.send_route(share.pack(trip)) if helper.team.secret else False
+                    return self.send(json.dumps({"sent": sent}).encode(), "application/json")
+                if self.path == "/report":
+                    share.copy(report(helper))
+                    return self.send(b"{}", "application/json")
+                if self.path == "/team":
+                    team, do = helper.team, d["do"]
+                    if do == "leave":
+                        team.leave()
+                    elif do == "join":
+                        if not team.join(share.copied()):
+                            raise ValueError
+                    elif do in ("start", "copy"):
+                        if do == "start" and not team.secret:
+                            team.start()
+                        share.copy(team.invite())
+                    else:
+                        raise ValueError
+                    return self.send(b"{}", "application/json")
+                if self.path == "/route":
+                    route = share.unpack(share.copied(), helper.guide) if d["on"] else None
+                    if d["on"] and not route:
+                        raise ValueError
+                    with helper.state.lock:
+                        helper.state.d["shared"] = route
+                    helper.state.save()
+                    return self.send(b"{}", "application/json")
                 task, status = d["task"], d["status"]
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, IndexError, OSError):
                 return self.send(b"", "text/plain", 400)
             if task not in helper.guide["tasks"] or status not in (None, "active", "done", "ignored"):
                 return self.send(b"", "text/plain", 400)
@@ -248,6 +293,15 @@ def second_screen(webview):
 WELCOME = """<!doctype html><meta charset="utf8"><style>body{margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:10px;
 background:#12160f;color:#eef0e8;font:16px "Segoe UI",sans-serif;text-align:center}h1{margin:0;font:600 34px Bahnschrift,"Segoe UI"}p{margin:0;color:#b9c0b0;max-width:52ch}
 #now{color:#ffab2e;font-weight:600;min-height:1.5em;margin-top:14px}#now.bad{color:#ff8468}</style><h1>Gray Zone helper</h1><p id="what">Starting</p><p id="now"></p>"""
+
+
+def report(helper):
+    """What to send along when something does not work. No names, tasks or places."""
+    import platform
+    w, f = helper.watcher, capture.find_game_window()
+    return "\n".join(["Gray Zone helper report", f"version: {VERSION}, {'exe' if FROZEN else 'source'}", f"windows: {platform.version()}",
+        f"game window: {'found' if f else 'not found'}", f"picture: {w.seen or 'none'}", f"fit: {dict(w.fit.known) or 'not yet'}",
+        f"now: {w.note} | menu: {w.tab}", f"read: { {k: f'{time.time() - v:.0f} s ago' for k, v in w.reads.items()} or 'nothing yet'}", f"problem: {w.error or 'none'}"])
 
 
 def check():
@@ -269,7 +323,23 @@ def check():
     def guide():
         from py_mini_racer import MiniRacer
         return MiniRacer().eval("6*7")
-    for name, test in (("text reading", reads), ("screen capture", capture), ("guide reader", guide)):
+    def team():
+        from .team import RELAYS, Relay
+        for host, port in RELAYS:
+            got = []
+            r = Relay(host, port, f"gz/check{time.time_ns()}", got.append)
+            for _ in range(20):
+                time.sleep(.5)
+                r.send(b"hello")
+                if got:
+                    break
+            r.close()
+            if got:
+                from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+                AESGCM(b"k" * 32).encrypt(b"n" * 12, b"hello", None)
+                return f"a message came back through {host}"
+        raise OSError("no relay answered")
+    for name, test in (("team link", team), ("text reading", reads), ("screen capture", capture), ("guide reader", guide)):
         try:
             out.append(f"{name}: ok, {test()}")
         except Exception as e:
@@ -352,6 +422,7 @@ def main():
         if not opened:
             return
         helper = opened[0]
+    helper.team.close()
     helper.watcher.stop_flag.set()
     if not args.no_watch:
         helper.watcher.join(5)

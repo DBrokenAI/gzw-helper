@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import capture, hud, loot, mapread, readers, screens
+from . import capture, fit, hud, loot, mapread, readers, screens
 from .practice import Practice
 from .scan import Scan
 from .track import Tracker
@@ -33,17 +33,19 @@ class Watcher(threading.Thread):
         self.not_outposts = [z["name"] for z in guide["lz"]] + list(self.regions)
         self.stop_flag = threading.Event()
         self.ocr = self.compass = None
+        self.fit, self._sought, self._dark, self.seen = fit.Fit(state.d.get("fit")), 0.0, None, {}
         self._prev = self._done = self._scale = None
         self._wait_until = 0.0
 
     def run(self):
-        from .ocr import Ocr
-        self.ocr = Ocr(threads=2)
         cap = None
         threading.Thread(target=self.follow, daemon=True).start()
         threading.Thread(target=self.items_seen, daemon=True).start()
         while not self.stop_flag.wait(0.8):
             try:
+                if self.ocr is None:
+                    from .ocr import Ocr
+                    self.ocr = Ocr(threads=2)
                 if cap is None or cap.closed:
                     found = capture.find_game_window()
                     if not found:
@@ -57,10 +59,19 @@ class Watcher(threading.Thread):
                     cap = self.cap = None
                     continue
                 frame, _ = cap.latest()
-                if frame is not None:
-                    self.look(frame)
+                if frame is None:
+                    if time.time() - cap.began > 8:
+                        self.note = "The game is open, but Windows gives no picture of it. Set the game to Borderless or Windowed"
+                else:
+                    self.seen = {"window": cap.size, "game": (frame.shape[1], frame.shape[0]), "light": round(float(frame[::16, ::16].mean()), 1), "settings": cap.how}
+                    self._dark = (self._dark or time.time()) if self.seen["light"] < 1.5 else None
+                    self.look(self.fitted(frame, time.time()))
                     if self.tab is None:
-                        self.find_compass(frame, time.time())
+                        self.find_compass(self.fit.game(frame), time.time())
+                        if self._dark and time.time() - self._dark > 10:
+                            self.note = "The game's picture is black. If this stays, set the game to Borderless or Windowed"
+                        elif not self.fit.sure(frame) and abs(frame.shape[1] / frame.shape[0] - 16 / 9) > .01 and time.time() - self._heading_at > 3:
+                            self.note = "Open your map in the game once, so the helper can fit itself to this screen"
                     if time.time() - self._saved > 10:
                         self._saved, self.state.d["track"] = time.time(), self.track.saved()
                         self.state.save()
@@ -70,6 +81,19 @@ class Watcher(threading.Thread):
                 self.stop_flag.wait(3)
         if cap:
             cap.stop()
+
+    def fitted(self, raw, now):
+        """The menus as they look on the screen the readers were built on."""
+        if not self.fit.sure(raw):
+            usual = abs(raw.shape[1] / raw.shape[0] - 16 / 9) < .01        # most likely fits already
+            if screens.active_tab(self.fit.menu(raw)) is None and now - self._heading_at < 3 or now - self._sought < (4 if usual else 1.5):
+                return self.fit.menu(raw)       # walking around: no menu to measure
+            self._sought = now
+            place = fit.find(self.ocr, raw)
+            if place:
+                self.fit.learn(raw, place)
+                self.state.d["fit"] = self.fit.known
+        return self.fit.menu(raw)
 
     def look(self, frame, now=None):
         now = now or time.time()
@@ -113,8 +137,8 @@ class Watcher(threading.Thread):
                 if frame is None or at == seen:
                     continue
                 seen = at
-                if screens.active_tab(frame) is None:
-                    self.walk(mapread.normalise(frame), at)
+                if screens.active_tab(self.fit.menu(frame)) is None:
+                    self.walk(self.fit.game(frame), at)
                 else:
                     self._views, self.track.go = [], 0
             except Exception as e:
@@ -146,12 +170,14 @@ class Watcher(threading.Thread):
 
     def items_seen(self):
         """Reads names off the screen on its own, so the dot never waits for it."""
-        from .ocr import Ocr
-        ocr = Ocr(threads=1)
+        ocr = None
         while not self.stop_flag.wait(.12):
             shot, self._shot = self._shot, None
             if shot:
                 try:
+                    if ocr is None:
+                        from .ocr import Ocr
+                        ocr = Ocr(threads=1)
                     self.item_look(ocr, *shot)
                 except Exception as e:
                     self.error = f"{type(e).__name__}: {e}"
@@ -189,6 +215,8 @@ class Watcher(threading.Thread):
         got = self.compass.read(mapread.normalise(frame))
         if got:
             self._slow = (now, got[0])
+        else:
+            self.fit.low = not self.fit.low         # try the other height next time
 
     def read(self, tab, frame, now):
         st = self.state

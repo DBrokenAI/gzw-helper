@@ -5,7 +5,7 @@ It only looks at the picture on screen. It never reads the game's memory or file
 
 ## On another computer
 
-Windows 10 or 11, with the game set to English and a 16:9 screen. Nothing else to install.
+Windows 10 or 11, with the game set to English. Any screen size or shape, full screen or in a window: the first time you open a menu in the game, the helper measures it. Nothing else to install.
 
 1. Download `Gray-Zone-helper.exe` from this repository's Releases page and open it
 2. Windows may warn that it does not know the app: More info, then Run anyway
@@ -16,6 +16,13 @@ For a new version, replace the .exe. Progress stays.
 
 To build the .exe: `.venv\Scripts\python.exe -m pip install pyinstaller==6.22.3`, then `.venv\Scripts\python.exe -m PyInstaller tools/helper.spec --noconfirm`.
 To run from source instead: install Python 3.12, then `setup.cmd`.
+
+## Playing together
+
+- **Live positions:** in the Team tab one player presses Start a team and pastes the copied invite to the other, who copies it and presses Join with copied invite. It works from different networks and comes back by itself after a restart
+- **Routes:** Share route sends the trip to the team, where it opens by itself. Without a team it is copied as a code to paste in a chat, and Load teammate's route opens it
+
+Positions go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
 
 ## How it works
 
