@@ -12,7 +12,7 @@ Windows 10 or 11, with the game set to English. Any screen size or shape, full s
 3. The first start gets the map and quest data by itself, which takes about a minute
 
 It starts empty and learns that player's progress from their own screen. Its data is in `%LOCALAPPDATA%\GrayZoneHelper\data`; to take progress along, copy `state.json` there while the helper is closed.
-For a new version, replace the .exe. Progress stays.
+From 1.7 on the .exe updates itself: it looks for a new release every hour, fetches it, checks it against GitHub's checksum and swaps it in the next time the helper opens, or at once with Restart now. Progress stays.
 
 To build the .exe: `.venv\Scripts\python.exe -m pip install pyinstaller==6.22.3`, then `.venv\Scripts\python.exe -m PyInstaller tools/helper.spec --noconfirm`.
 To run from source instead: install Python 3.12, then `setup.cmd`.
@@ -23,6 +23,7 @@ To run from source instead: install Python 3.12, then `setup.cmd`.
 - **Routes:** Share route sends the trip to the team, where it opens by itself. Without a team it is copied as a code to paste in a chat, and Load teammate's route opens it
 
 - **One trip for all of you:** in the Team tab, a trip that covers quests from each of you, marked by whose they are. Share route sends exactly those stops
+- **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
 - **Asks about quests close by:** when a quest of yours, of a teammate, or one you could accept lies close to the way ahead (`planner.nearby`), it asks if you want to add it. Nothing joins your trip until you say yes
 
 Positions, the names of your open quests and shared routes go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.

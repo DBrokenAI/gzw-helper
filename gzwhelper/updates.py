@@ -9,6 +9,7 @@ import time
 
 from . import build_data
 from .paths import HOME
+from .upgrade import Upgrade
 
 LATEST = "https://api.github.com/repos/DBrokenAI/gzw-helper/releases/latest"
 PAGE = "https://github.com/DBrokenAI/gzw-helper/releases/latest"
@@ -20,12 +21,14 @@ def numbers(version):
 
 
 def newer(mine):
-    """The latest version on offer, if it is newer than this one."""
+    """The latest version on offer and its .exe, if it is newer than this one."""
     import requests
     r = requests.get(LATEST, headers=build_data.UA, timeout=20)
     r.raise_for_status()
-    tag = str(r.json().get("tag_name", ""))
-    return tag.lstrip("v") if re.fullmatch(r"v?\d+(\.\d+){1,2}", tag) and numbers(tag) > numbers(mine) else None
+    d = r.json()
+    tag = str(d.get("tag_name", ""))
+    if re.fullmatch(r"v?\d+(\.\d+){1,2}", tag) and numbers(tag) > numbers(mine):
+        return tag.lstrip("v"), next((a for a in d.get("assets", []) if a.get("name") == "Gray-Zone-helper.exe"), None)
 
 
 def loot_build():
@@ -46,21 +49,25 @@ class Updates(threading.Thread):
         super().__init__(daemon=True)
         self.handle, self.version, self.data = handle, version, home / "data"
         self.newer, self.build, self.refresh = newer, build, refresh
-        self.offer, self.stop_flag = None, threading.Event()
+        self.offer, self.stop_flag, self.upgrade = None, threading.Event(), Upgrade(version, home=home)
         try:
             self.d = json.loads((self.data / "updates.json").read_text("utf8"))
         except (OSError, ValueError):
             self.d = {}
 
     def view(self):
-        return {"offer": self.offer, "page": PAGE, "checked": self.d.get("checked"), "changed": self.d.get("changed")}
+        ready = self.upgrade.ready()
+        return {"offer": self.offer, "ready": ready and ready["version"], "page": PAGE, "checked": self.d.get("checked"), "changed": self.d.get("changed")}
 
     def run(self):
         wait = 30
         while not self.stop_flag.wait(wait):
-            wait = 6 * 3600
+            wait = 3600
             try:
-                self.offer = self.newer(self.version)
+                found = self.newer(self.version)
+                self.offer = found and found[0]
+                if found and found[1]:
+                    self.upgrade.fetch(*found)
             except Exception as e:          # offline: try again later
                 print("version check:", e)
             try:

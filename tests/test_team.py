@@ -107,3 +107,45 @@ def test_it_comes_back_after_a_restart(tmp_path):
     again = Team(State(tmp_path / "a.json"), G, spot(150, 140), [("one", 1)], air.link)
     assert again.secret == a.secret and again.me == a.me
     a.leave(), again.leave()
+
+
+def test_the_dot_keeps_moving_between_messages(tmp_path):
+    air = Air()
+    a, b = two(tmp_path, air)
+    a.start(), b.join(a.invite())
+    a.stop.set(), b.stop.set()                  # this test does the talking itself
+    g = {"x": 150.0, "y": 140.0, "heading": 90.0, "off": 12, "lost": False, "since": time.time() - 30, "moving": 1}
+    now = time.time()
+    a.place = lambda: g
+    for i in range(6):
+        g["x"] = 150 + i * .01
+        a.speed(g, now + i * .2)
+    a.tell()
+    m, = b.view()["mates"]
+    assert abs(m["vx"] - .05) < .001 and m["vy"] == 0 and 0 <= m["ago"] < 1
+    g["moving"] = 0                             # standing still is told at once
+    a.speed(g, now + 1.2), a.tell()
+    assert b.view()["mates"][0]["vx"] == 0
+    g.update(moving=1, x=155.0, since=time.time())      # the map gave the true spot: no speed from that jump
+    a.speed(g, now + 1.4), a.tell()
+    assert b.view()["mates"][0]["vx"] == 0 and b.view()["mates"][0]["x"] == 155
+    a.v = (50, 0)                               # nonsense is thrown away
+    a.tell()
+    assert b.view()["mates"][0]["vx"] == 0
+    a.leave(), b.leave()
+
+
+def test_an_older_helper_still_moves_smoothly(tmp_path):
+    air = Air()
+    a, b = two(tmp_path, air)
+    a.start(), b.join(a.invite())
+    a.stop.set(), b.stop.set()
+    g = {"x": 150.0, "y": 140.0, "heading": 90.0, "off": 12, "lost": False, "since": time.time() - 30}
+    a.place = lambda: g
+    a.v = None                                  # 1.6 sends no speed
+    a.tell()
+    b.mates[a.me]["at"] -= 1
+    g["x"] += .05
+    a.tell()
+    assert .04 < b.view()["mates"][0]["vx"] < .06
+    a.leave(), b.leave()

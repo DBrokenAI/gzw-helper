@@ -23,13 +23,14 @@ from .quests import Details
 from .state import State
 from .towns import Towns
 from .updates import Updates
+from .upgrade import Upgrade, after
 from .watcher import Watcher
 
 PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.6"
+VERSION = "1.7"
 
 
 class Helper:
@@ -355,7 +356,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
@@ -377,6 +378,14 @@ def handler(helper, port=PORT):
                     for t in d["tasks"][:20]:
                         helper.answer(t, d["do"] if d["do"] in ("add", "drop") else "no")
                     return self.send(b"{}", "application/json")
+                if self.path == "/update":              # close, swap the file, open again
+                    up = helper.updates and helper.updates.upgrade
+                    if not up or not up.ready():
+                        raise ValueError
+                    self.send(b"{}", "application/json")
+                    up.restart = True
+                    import webview
+                    return webview.windows[0].destroy()
                 if self.path == "/pick":
                     helper.choose(int(d["i"]), d["region"])
                     return self.send(b"{}", "application/json")
@@ -494,6 +503,7 @@ def open_up(args):
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(helper, args.port))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     helper.details.start()
+    threading.Thread(target=Upgrade(VERSION).opened, daemon=True).start()
     if not args.no_watch:
         helper.watcher.start()
         helper.now.updates = Updates(helper, VERSION)
@@ -530,11 +540,17 @@ def main():
     a.add_argument("--state", type=Path, help="use another progress file (for testing)")
     a.add_argument("--no-watch", action="store_true", help="do not look at the game (for checking the page)")
     a.add_argument("--check", action="store_true", help="try the text reading and screen capture, write the result to data/check.txt")
+    a.add_argument("--hello", action="store_true", help="only show that this program starts here")
     args = a.parse_args()
+    if args.hello:
+        return
     if args.check:
         return check()
     # Below-normal priority: the game always goes first.
     ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(ctypes.windll.kernel32.GetCurrentProcess()), 0x4000)
+    after()
+    if not busy(args.port) and Upgrade(VERSION).install():      # fetched last time: swap the file and open that one
+        return
     if args.no_window:
         if not build_data.ready():
             build_data.refresh(say=print)
@@ -564,6 +580,9 @@ def main():
     if not args.no_watch:
         helper.watcher.join(5)
         helper.state.save()
+    if helper.updates and helper.updates.upgrade.restart:
+        up = helper.updates.upgrade
+        up.install() or up.start()
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ from . import share
 
 INVITE = re.compile(r"GZWT1\.([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])")
 RELAYS = [("broker.emqx.io", 8084), ("test.mosquitto.org", 8081)]
+TICK = .2                       # seconds between two looks at where you are
 GONE = 90                       # seconds without a word before a teammate leaves the map
 
 
@@ -67,7 +68,7 @@ class Team:
         self.quests = quests
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
-        self.secret = None
+        self.secret, self.path, self.v = None, [], (0, 0)
         old = state.d.get("team")
         if isinstance(old, str) and INVITE.fullmatch("GZWT1." + old):
             self._open(old)
@@ -130,15 +131,19 @@ class Team:
 
     # ---- talking
     def _talk(self, stop):
-        """Once a second while you move, every five seconds otherwise."""
-        before, at, told, told_at = None, 0, None, 0
-        while not stop.wait(1):
+        """Five times a second while you move or turn, every five seconds otherwise."""
+        before, full, told, told_at = None, 0, None, 0
+        while not stop.wait(TICK):
             try:
                 g = self.place()
-                now = (g["x"], g["y"], g["heading"], g["lost"], g["since"]) if g else None
-                if now != before or time.time() - at >= 5:
-                    before, at = now, time.time()
+                speed = self.speed(g, time.time())
+                now = (g["x"], g["y"], g["heading"] and round(g["heading"] / 3), g["lost"], g["since"], speed) if g else None
+                if time.time() - full >= 5:             # the shared route only goes along now and then
+                    before, full = now, time.time()
                     self.tell()
+                elif now != before:
+                    before = now
+                    self.tell({"r": None})
                 # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
                 q, here = self.quests(), {i for i, m in list(self.mates.items()) if m["at"]}
                 if here and (q, here) != told or time.time() - told_at > 30:
@@ -147,9 +152,22 @@ class Team:
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
+    def speed(self, g, now):
+        """How fast you go, in cells a second east and north, so your dot keeps moving on their map between two messages."""
+        if not g or self.path and self.path[-1][3] != g["since"]:       # your map just gave the true spot: that jump is no speed
+            self.path = []
+        if g:
+            self.path = [p for p in self.path if now - p[0] < .9] + [(now, g["x"], g["y"], g["since"])]
+        self.v = (0, 0)
+        if g and g.get("moving", 1) and not g["lost"]:
+            t, x, y, _ = self.path[0]
+            if now - t > .3:
+                self.v = round((g["x"] - x) / (now - t), 4), round((g["y"] - y) / (now - t), 4)
+        return self.v
+
     def tell(self, extra=None):
         g = self.place()
-        p = g and {"x": g["x"], "y": g["y"], "h": g["heading"], "off": g["off"], "lost": bool(g["lost"]), "age": max(0, round(time.time() - g["since"]))}
+        p = g and {"v": self.v, "x": g["x"], "y": g["y"], "h": g["heading"], "off": g["off"], "lost": bool(g["lost"]), "age": max(0, round(time.time() - g["since"]))}
         with self.lock:
             if not self.secret:
                 return
@@ -187,8 +205,18 @@ class Team:
                     return
                 p = d["p"]
                 if p is not None:
+                    sent = p.get("v")
                     p = {"x": number(p["x"], 80, 270), "y": number(p["y"], 80, 200), "heading": None if p["h"] is None else number(p["h"], -720, 720),
                          "off": number(p["off"], 0, 1e5), "lost": p["lost"] is True, "since": time.time() - number(p["age"], 0, 1e7)}
+                    if sent is not None:
+                        p["vx"], p["vy"] = (number(k, -2, 2) for k in sent)
+                    else:                       # an older helper: work it out from its last two places
+                        b, dt = (old or {}).get("p"), time.time() - (old or {}).get("at", 0)
+                        same = b and .5 < dt < 2.5 and abs(b["since"] - p["since"]) < 2
+                        dx, dy = (p["x"] - b["x"], p["y"] - b["y"]) if same else (0, 0)
+                        p["vx"], p["vy"] = (dx / dt, dy / dt) if abs(dx) + abs(dy) < 2 * dt else (0, 0)
+                        if b and dt <= .5:                      # two messages right after each other say nothing about speed
+                            p["vx"], p["vy"] = b["vx"], b["vy"]
                 q = d.get("q")
                 if q is not None:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
@@ -222,6 +250,6 @@ class Team:
     def view(self):
         with self.lock:
             now = time.time()
-            mates = [{"id": i, "quiet": round(now - m["at"]), **(m["p"] or {}), "placed": bool(m["p"]), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
+            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **(m["p"] or {}), "placed": bool(m["p"]), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
             return {"on": bool(self.secret), "up": any(x.up for x in self.links), "mates": mates, "route": self.state.d.get("shared_id")}

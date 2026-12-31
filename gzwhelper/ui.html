@@ -71,7 +71,7 @@ h2:first-child{margin-top:0}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .task .meta{color:var(--dim);font-size:13px;margin-top:2px}
 .goals{margin-top:10px;display:grid;gap:2px}
-.goals button,.goals li>span{display:grid;grid-template-columns:18px 1fr auto;gap:8px;width:100%;padding:5px 6px;margin:0 -6px;border-radius:6px;color:var(--soft)}
+.goals button,.goals li>span{display:grid;grid-template-columns:18px 1fr auto;gap:8px;width:100%;font-size:16px;line-height:1.4;padding:7px 6px;margin:0 -6px;border-radius:6px;color:var(--soft)}
 .goals button:hover{background:var(--hover);color:var(--text)}
 .goals svg{margin-top:3px;color:var(--go)}
 
@@ -102,12 +102,12 @@ h2:first-child{margin-top:0}
 .station{margin-bottom:18px}
 .station .top{align-items:center;margin-bottom:7px}
 .station h3{font:600 15px var(--head)}
-.pics{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:11px}
-.pic{position:relative;height:112px;border-radius:7px;overflow:hidden;background:linear-gradient(160deg,#272c25,#171a15);display:block;width:100%}
-.pic:nth-child(odd):last-child{grid-column:1/-1;height:140px}
+.pics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:11px}
+.pic{position:relative;height:150px;border-radius:7px;overflow:hidden;background:linear-gradient(160deg,#272c25,#171a15);display:block;width:100%}
+.pic:first-child,.pic:nth-child(even):last-child{grid-column:1/-1;height:215px}
 .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pic.item img{object-fit:contain;padding:12px 12px 32px}
-.pic span{position:absolute;left:0;right:0;bottom:0;padding:16px 9px 6px;background:linear-gradient(transparent,#0b0d0aee 60%);font:600 13px/1.25 var(--head);color:var(--text)}
+.pic span{position:absolute;left:0;right:0;bottom:0;padding:16px 9px 6px;background:linear-gradient(transparent,#0b0d0aee 60%);font:600 15px/1.3 var(--head);color:var(--text)}
 .pic:hover{box-shadow:0 0 0 2px var(--edge)}
 #card .pics{margin-top:12px}
 #big{position:fixed;inset:0;z-index:5;background:#080a07f0;display:grid;place-content:center;justify-items:center;gap:14px;padding:30px;cursor:zoom-out}
@@ -125,6 +125,25 @@ h2:first-child{margin-top:0}
 main{position:relative;overflow:hidden;background:var(--ink)}
 canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
 canvas.hit{cursor:pointer}canvas.drag{cursor:grabbing}
+#show{position:absolute;inset:12px;z-index:6;display:grid;grid-template-rows:minmax(0,1fr) auto;border-radius:14px;overflow:hidden;background:#0e120d;box-shadow:0 0 0 1px #ffffff1f,0 16px 50px #000c}
+#show[hidden]{display:none}
+#show .see{position:relative;min-height:0;background:#070906}#show .see>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#show .see.small>img{inset:12%;width:76%;height:76%}
+#show .turn{position:absolute;top:50%;transform:translateY(-50%);width:52px;height:76px;border-radius:12px;background:#0b0e0ac4;color:#fff;font:700 30px/1 var(--head)}#show .turn:hover{background:#2a3226}
+#show .turn.l{left:12px}#show .turn.r{right:12px}
+#show .shut{position:absolute;right:12px;top:12px;width:46px;height:46px;border-radius:12px;background:#0b0e0ac4;display:grid;place-items:center}
+#show .notes{padding:18px 24px 20px;max-height:46vh;overflow-y:auto;background:linear-gradient(#1f251b,#151a13)}
+#show h2{font:600 17px/1.3 var(--head);color:var(--go);margin:0}#show h2::after{display:none}#show .say{font-size:25px;line-height:1.35;margin:4px 0 2px;max-width:60ch;color:var(--text)}
+#show .where{font-size:16px;color:var(--soft)}#show .acts{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}#show .acts .btn{font-size:16px;padding:10px 18px}
+#show ol{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:4px}#show ol button{display:grid;grid-template-columns:26px 1fr auto;gap:10px;width:100%;padding:8px 10px;border-radius:9px;text-align:left;font-size:17px;line-height:1.35;color:var(--soft)}
+#show ol button:hover{background:var(--hover)}#show ol button[aria-pressed=true]{background:#ffab2e24;color:var(--text)}#show ol b{color:var(--go);font-family:var(--head)}
+#flight{left:50%;transform:translateX(-50%);top:14px;display:grid;grid-template-columns:46px auto auto;gap:4px 14px;align-items:center;padding:12px 14px 12px 12px;width:max-content;max-width:calc(100% - 40px);z-index:4;overflow:hidden}
+#flight[hidden]{display:none}#flight.low{top:78px}
+#flight .n{width:46px;height:46px;display:grid;place-items:center;border-radius:12px}
+#flight b{display:block;font:700 21px/1.2 var(--head)}#flight b em{font-style:normal;color:#fff06a}
+#flight div span{display:block;font-size:14px;color:var(--soft);margin-top:2px}#flight div span.then{color:var(--text)}#flight div span.other{color:#ffd79a}
+#flight div.left{font:700 30px/1 var(--head);font-variant-numeric:tabular-nums;color:#8dffb4;min-width:62px;text-align:right}
+#flight i{position:absolute;left:0;bottom:0;height:3px;background:#3ee577;transition:width .5s linear}
 .float{position:absolute;background:#10130ef2;border-radius:9px;box-shadow:0 0 0 1px var(--line),0 6px 20px #0008}
 #layers{left:14px;top:26px;display:flex;flex-wrap:wrap;padding:4px;gap:2px;max-width:calc(100% - 28px)}
 #layers button{display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:6px;font:600 13.5px var(--head);color:var(--dim)}
@@ -143,11 +162,11 @@ canvas.hit{cursor:pointer}canvas.drag{cursor:grabbing}
 #view button[aria-pressed=true]{background:var(--raise);color:var(--go)}
 #finding{left:50%;transform:translateX(-50%);bottom:14px;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;max-width:min(560px,calc(100% - 480px));font-size:14px}
 #finding b{color:var(--find)}
-#card{left:14px;bottom:14px;width:310px;max-height:min(430px,calc(100% - 110px));overflow-y:auto;padding:14px 16px;scrollbar-width:thin}
+#card{left:14px;bottom:14px;width:390px;max-height:min(680px,calc(100% - 110px));overflow-y:auto;padding:14px 16px;scrollbar-width:thin}
 #card h3{font:600 19px/1.2 var(--head);padding-right:28px}
 #card>.x{position:absolute;right:9px;top:9px;width:30px;height:30px;display:grid;place-items:center;border-radius:6px;color:var(--dim)}
 #card>.x:hover{background:var(--hover);color:var(--text)}
-#card ul{margin-top:10px;display:grid;gap:5px}
+#card ul{margin-top:12px;display:grid;gap:8px;font-size:16px;line-height:1.4}
 #card h4{margin:14px 0 0;font:600 14px var(--head);color:var(--soft)}#card h4+ul{margin-top:6px}
 #card li button{display:contents}#card li button span:nth-child(2){text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--edge)}#card li button:hover span:nth-child(2){color:var(--key)}
 #card li{display:grid;grid-template-columns:18px 1fr auto;gap:9px;align-items:start}
@@ -266,6 +285,8 @@ main::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;b
   <div id="card" class="float" hidden></div>
   <div id="finding" class="float" hidden></div>
   <div id="view" class="float"></div>
+  <div id="flight" class="float" hidden></div>
+  <div id="show" hidden></div>
   <div id="zoom" class="float"></div>
   <div id="watch" class="float" hidden>
     <div id="w-head"><b>Discord screen</b><button type="button" id="w-size">Bigger</button><button type="button" id="w-pick" hidden>Change</button><button type="button" id="w-close" aria-label="Close the shared screen"></button></div>
@@ -345,24 +366,40 @@ const kindsRow=k=>el('div','kinds',...KINDS.filter(x=>k[x[0]]).map(x=>el('span',
 const empty=(h,t)=>el('div','empty',el('h1','',h),el('p','',t));
 const big=(src,text)=>{const b=$('big'),i=el('img');i.src=src;i.alt=text;b.replaceChildren(i,el('p','',text));b.hidden=false};$('big').onclick=()=>{$('big').hidden=true};
 function pic(src,label,act,cls){const b=button('pic '+(cls||''),act),i=el('img');i.src=src;i.alt='';i.loading='lazy';i.onerror=()=>{const p=b.parentNode;b.remove();if(p&&!p.children.length)p.remove()};b.append(i,el('span','',label));return b}
-const photo=p=>pic('/photo/'+p.src.split('/').pop(),p.text.length>58?p.text.slice(0,56).trim()+'…':p.text,()=>big('/photo/'+p.src.split('/').pop(),p.text));
-const closeUp=(g,label)=>pic('/close/'+(+g.x).toFixed(2)+'_'+(+g.y).toFixed(2),label+' '+cell(g),()=>go(g,5));
+const photo=(p,id)=>pic('/photo/'+p.src.split('/').pop(),p.text.length>58?p.text.slice(0,56).trim()+'…':p.text,()=>id&&S.tasks[id]?show(id,{src:file(p)}):big(file(p),p.text));
+const closeUp=(g,label,id)=>pic('/close/'+(+g.x).toFixed(2)+'_'+(+g.y).toFixed(2),label+' '+cell(g),()=>id?show(id,g):go(g,5));
+// Everything there is to see and read for one quest, large, one part at a time.
+let showing=null;const file=p=>'/photo/'+p.src.split('/').pop();
+function slides(id){const t=S.tasks[id],out=[],spots=spotsOf(t).filter(g=>g.kind!=='area'),seen=new Set();
+  for(const p of L.photos[id]||[])out.push({src:file(p),text:p.text});
+  for(const g of spots){const k=g.text+cell(g);if(seen.has(k))continue;seen.add(k);out.push({src:'/close/'+(+g.x).toFixed(2)+'_'+(+g.y).toFixed(2),text:g.text||'Go here',where:(g.exact===false?'Somewhere around cell ':'Cell ')+cell(g)+(S.position?', '+far(gap(S.position,g))+' '+wayTo(S.position,g)+' of you':''),at:g,step:true})}
+  for(const h of t.hand)out.push({src:'/icon/'+h.pic,text:'Get '+h.n+' × '+h.name,small:true});
+  for(const i of t.items){if(t.hand.some(h=>h.name===S.items[i]))continue;const f=L.photos[i]||[];for(const p of f)out.push({src:file(p),text:p.text});if(!f.length&&S.items[i])out.push({src:'/icon/'+i,text:S.items[i],small:true,maybe:true})}
+  if(!spots.length)t.goals.forEach(g=>out.push({text:g,step:true}));
+  return out}
+function show(id,want){const all=slides(id);if(!all.length)return;const i=want==null?0:typeof want==='number'?want:Math.max(0,all.findIndex(s=>want.src?s.src===want.src:s.at&&s.text===(want.text||'Go here')&&cell(s.at)===cell(want)));showing={id,i:(i+all.length)%all.length,n:all.length};const s=all[showing.i],b=$('show'),t=S.tasks[id];
+  const see=el('div','see'+(s.small?' small':'')),im=el('img');if(s.src){im.src=s.src;im.alt=s.text;im.onerror=()=>im.remove();see.append(im)}else see.style.minHeight='70px';
+  if(all.length>1){const l=button('turn l',()=>show(id,showing.i-1),'‹'),r=button('turn r',()=>show(id,showing.i+1),'›');l.setAttribute('aria-label','Previous');r.setAttribute('aria-label','Next');see.append(l,r)}
+  const x=button('shut',hideShow,svg('close',20));x.setAttribute('aria-label','Close');see.append(x);
+  const list=el('ol');let n=0;all.forEach((p,j)=>{const q=button('',()=>show(id,j),el('b','',p.step?String(++n):'•'),el('span','',p.text),el('span','cell',p.at?cell(p.at):''));q.setAttribute('aria-pressed',j===showing.i);list.append(el('li','',q))});
+  b.replaceChildren(see,el('div','notes',el('h2','',t.name+(all.length>1?', '+(showing.i+1)+' of '+all.length:'')),el('p','say',s.text),s.where?el('p','where',s.where):null,s.at?el('div','acts',button('btn main',()=>{hideShow();go(s.at,5)},svg('map',17),'Show on map')):null,all.length>1?list:null));b.hidden=false;b.querySelector('ol [aria-pressed=true]')?.scrollIntoView({block:'nearest'})}
+function hideShow(){$('show').hidden=true;showing=null}
 // What to get, what the place looks like, and the exact spot on the map.
 function taskPics(id,goals){
   const t=S.tasks[id],box=el('div','pics');
-  for(const h of t.hand)box.append(pic('/icon/'+h.pic,'Get '+h.n+' × '+h.name,()=>big('/icon/'+h.pic,'Get '+h.n+' × '+h.name),'item'));
-  for(const p of (L.photos[id]||[]).slice(0,2))box.append(photo(p));
-  for(const i of t.items)if(!t.hand.some(h=>h.name===S.items[i])){for(const p of (L.photos[i]||[]).slice(0,1))box.append(photo(p));if(box.children.length<3&&S.items[i])box.append(pic('/icon/'+i,S.items[i],()=>big('/icon/'+i,S.items[i]),'item'))}
-  const seen=[];for(const g of goals.filter(g=>g.kind!=='area'))if(box.children.length<4&&!seen.some(s=>gap(s,g)<.8)){seen.push(g);box.append(closeUp(g,g.boxes?'Search here,':g.exact===false?'Around':'Go here,'))}
+  for(const h of t.hand)box.append(pic('/icon/'+h.pic,'Get '+h.n+' × '+h.name,()=>show(id,{src:'/icon/'+h.pic}),'item'));
+  for(const p of (L.photos[id]||[]).slice(0,2))box.append(photo(p,id));
+  for(const i of t.items)if(!t.hand.some(h=>h.name===S.items[i])){for(const p of (L.photos[i]||[]).slice(0,1))box.append(photo(p,id));if(box.children.length<3&&S.items[i])box.append(pic('/icon/'+i,S.items[i],()=>show(id,{src:'/icon/'+i}),'item'))}
+  const seen=[];for(const g of goals.filter(g=>g.kind!=='area'))if(box.children.length<4&&!seen.some(s=>gap(s,g)<.8)){seen.push(g);box.append(closeUp(g,g.boxes?'Search here,':g.exact===false?'Around':'Go here,',id))}
   return box.children.length?box:null}
 const progress=t=>t.progress.length?el('ul','prog',...t.progress.map(([n,d,m])=>el('li',d>=m?'ok':'',el('span','',n||'Another goal'),el('span','cell',d+'/'+m)))):null;
 const spotsOf=t=>t.spots.length?t.spots:t.hunts||[];
 const carried=t=>{const e=Object.values(t.ways||{}).flatMap(w=>w.enemies);return e.length?el('p','sub','Enemies can also carry it in '+[...new Set(e)].map(region).join(', ')+'.'):null};
-function goalList(goals){
+function goalList(goals,id){
   const u=el('ul','goals'),seen=new Set();
   for(const g of goals){const k=g.text+cell(g);if(seen.has(k))continue;seen.add(k);
     u.append(el('li','',g.kind==='area'?el('span','',svg('find',15),el('span','',g.text,el('div','dim','No exact spot known. Search the marked area.')))
-      :button('',()=>go(g,2.2),svg('task',15),el('span','',g.text),el('span','cell',cell(g)))))}
+      :button('',()=>{go(g,2.2);if(g.task||id)show(g.task||id,g)},svg('task',15),el('span','',g.text),el('span','cell',cell(g)))))}
   return u}
 // Most quest items have no picture anywhere: show what kind of thing it is instead.
 const noPic=id=>{const n=S.items[id]||'',d=el('div','nopic',svg(/\bkey( card)?$/i.test(n)&&!/hardware/i.test(n)?'key':'bag',34));return d};
@@ -371,7 +408,7 @@ function part(id,have,need){
   const im=el('img');im.src='/icon/'+id;im.alt='';im.onerror=()=>im.replaceWith(noPic(id));
   b.append(im,el('b','',S.items[id]),el('span',have>=need?'good':'',have+'/'+need));return b}
 // Routes go to a teammate as a code you paste in any chat. No account, no server.
-let mates=null,teamRoute;const mateAt={};let said='',saidOff;const tell=(path,d)=>fetch(path,{method:'POST',headers:{'X-Helper':'1'},body:JSON.stringify(d)}).then(r=>r.ok?r.json():false,()=>false);
+let mates=null,matesAt=0,teamRoute;const mateAt={};let said='',saidOff;const tell=(path,d)=>fetch(path,{method:'POST',headers:{'X-Helper':'1'},body:JSON.stringify(d)}).then(r=>r.ok?r.json():false,()=>false);
 const say=t=>{said=t;drawn='';side();clearTimeout(saidOff);saidOff=setTimeout(()=>{said='';side()},12000)};
 const shareBtn=s=>button('btn',async()=>{const r=await tell('/share',{i:S.plan.stops.findIndex(t=>stopKey(t)===stopKey(s)),region:s.region});say(!r?'That did not work. Try again.':r.sent?'Sent to your team.':'Copied. Paste it to your teammate, for example in Discord.')},svg('share',16),'Share route');
 const loadBtn=()=>button('btn',async()=>{if(await tell('/route',{on:true})){pickKey=null;mode='trip';await poll();tab='trip';say('Loaded. This is your teammate\u2019s route.');frame('trip')}else say('No route found. Copy the whole message from your teammate first, then press this again.')},svg('route',16),'Load teammate\u2019s route');
@@ -438,12 +475,13 @@ const view={
   if(more)out.push(el('div','warn safe',svg('route',17),el('span','','A trip to '+region(more.region)+' would now get you more. '),button('btn',()=>takeTrip(more),'Switch')));
   {const a=asking(s);if(a)out.push(a)}
   // The next few steps; the rest of the way on request.
-  const goto=s.route.filter(p=>!p.been),gone=s.route.filter(p=>p.been),fromPos=s.walk||b?.take;
-  const stop=(p,i)=>button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?'Been there':p.cells<.5?(s.walk?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name+(ours.includes(t)&&!s.shared?' (teammate)':'')).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p))));
+  const landed=!s.walk&&S.position&&!S.guess?.flying&&gap(S.position,s.lz)<4;     // you are there: the flight is done, walk on from where you stand
+  const goto=s.route.filter(p=>!p.been).map((p,i)=>landed&&!i&&!b?.take?{...p,cells:gap(S.position,p),way:wayTo(S.position,p)}:p),gone=s.route.filter(p=>p.been),fromPos=s.walk||b?.take;
+  const stop=(p,i)=>button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?'Been there':p.cells<.5?(s.walk||landed?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name+(ours.includes(t)&&!s.shared?' (teammate)':'')).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p))));
   const home=()=>button('leg',()=>go(s.out,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',s.out.cells<.5?'Fly out right there, from '+s.out.name:(s.over?'Walk ':'Then ')+far(s.out.cells)+' '+s.out.way+', fly out from '+s.out.name),el('span','','Cell '+cell(s.out)+'. Call the helicopter about 100 m before you get there and wait in cover'+(s.out.state==='open'?'':'. Not checked on your map yet'))));
   const first=[
     s.leave?button('leg',()=>go(s.leave,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',(s.leave.cells<.5?'Fly out from ':'Walk '+far(s.leave.cells)+' '+s.leave.way+', fly out from ')+s.leave.name),el('span','','Last trip done, get your loot home. Call the helicopter about 100 m before you get there and wait in cover'))):null,
-    s.walk?null:button('leg',()=>go(s.lz,1.8),fly,el('div','',el('b','','Fly to '+s.lz.name),el('span','','Cell '+cell(s.lz)+(s.lz.state==='open'?'':'. Not checked on your map yet')))),
+    s.walk||landed?null:button('leg',()=>go(s.lz,1.8),fly,el('div','',el('b','','Fly to '+s.lz.name),el('span','',(S.position?far(gap(S.position,s.lz))+' '+wayTo(S.position,s.lz)+' of you, ':'')+byPlace(s.lz)+', cell '+cell(s.lz)+(s.lz.state==='open'?'':'. Not checked on your map yet')))),
     b?.take?button('leg',()=>go(b,2),chip('cop',OWN[b.owner][1],'i'),el('div','',el('b','','Take outpost '+b.name+' first, '+far(b.cells?gap(b,s.walk?S.position:s.lz):0)+' '+b.way),el('span','','Then you come back here if you die'+(b.instead?', not '+far(b.instead.cells)+' away at '+b.instead.name:'')+'. '+post))):null].filter(Boolean);
   const brief=!opened.steps&&goto.length+first.length>4,shown=brief?goto.slice(0,Math.max(1,3-first.length)):goto;
   const legs=el('div','legs',...first,...shown.map(stop),brief?null:home(),...(brief?[]:gone.map(stop)));
@@ -455,7 +493,7 @@ const view={
   const list=el('div','folds'),add=(...a)=>list.append(...fold(...a)),here=all(s).concat(s.then.flatMap(all)).filter((t,i,a)=>a.indexOf(t)===i);
   const take=[...new Set([...s.pick_up,...s.then.flatMap(t=>t.pick_up)])],goalsOf=id=>[s,...s.then].flatMap(t=>t.goals).filter(g=>g.task===id);
   add('do','task','var(--go)','What to do there',few(here.filter(i=>!take.includes(i)).map(i=>S.tasks[i].name)),()=>[
-    ...here.map(id=>{const t=S.tasks[id],g=goalsOf(id);return el('div','task',el('div','top',el('h3','',link(t)),el('span','tags',t.status==='available'&&!ours.includes(id)?el('span','tag','Not accepted yet'):null,ours.includes(id)?el('span','tag mate','Teammate\u2019s quest'):s.both?.includes(id)?el('span','tag mate','Shared quest'):null,...marks(id))),el('div','meta',t.vendor),progress(t),taskPics(id,g),goalList(g),carried(t),s.shared||s.team?null:button('btn',()=>answer([id],'drop',t.name+' is off this trip.'),svg('close',13),'Take off this trip'))}),...careful(s,take)]);
+    ...here.map(id=>{const t=S.tasks[id],g=goalsOf(id);return el('div','task',el('div','top',el('h3','',link(t)),el('span','tags',t.status==='available'&&!ours.includes(id)?el('span','tag','Not accepted yet'):null,ours.includes(id)?el('span','tag mate','Teammate\u2019s quest'):s.both?.includes(id)?el('span','tag mate','Shared quest'):null,...marks(id))),el('div','meta',t.vendor),progress(t),taskPics(id,g),goalList(g,id),carried(t),s.shared||s.team?null:button('btn',()=>answer([id],'drop',t.name+' is off this trip.'),svg('close',13),'Take off this trip'))}),...careful(s,take)]);
   // Keys: for a quest on this trip, or for a crate behind a door on the way.
   const need={};for(const t of [s,...s.then])for(const k of t.keys)if(L.key_guide[k])(need[k]||(need[k]=new Set())).add('For '+here.filter(i=>S.tasks[i].keys.includes(k)).map(i=>S.tasks[i].name).join(' and '));
   for(const l of [s,...s.then].flatMap(t=>t.loot))if(l.lock!=null)for(const k of L.doors[l.lock].keys)(need[k]||(need[k]=new Set())).add('Likely opens '+l.box);
@@ -493,7 +531,7 @@ const view={
   const trip=picked(),onTrip=new Set(trip?[trip,...trip.then].flatMap(all):[]),place=t=>spotsOf(t)[0]||t.about,near=t=>S.position&&place(t)?Math.min(...(spotsOf(t).length?spotsOf(t):[t.about]).map(p=>gap(S.position,p))):1e9;
   const block=(title,list)=>{if(!list.length)return;const box=el('div','folds');out.push(el('h2','',title),box);for(const[id,t]of list.sort((a,b)=>near(a[1])-near(b[1])))box.append(...fold('q '+id,'task','var(--go)',t.name,[t.vendor,region(t.region),near(t)<1e9?far(near(t))+' away':'',spotsOf(t).length?'':t.about?'exact place not known':t.region==='Hideout'?'in your hideout':'no place known'].filter(Boolean).join(', '),()=>{
     const done=button('btn',()=>fix(id,'done'),svg('check',15),'Done');done.title='Only needed if the helper missed it';
-    return[el('div','acts',place(t)?button('btn main',()=>go(place(t),2.2),svg('map',15),'Show on map'):null,done,(()=>{const a=link(t);a.className='btn';a.textContent='Guide page';return a})()),el('div','kinds',...marks(id)),progress(t),taskPics(id,spotsOf(t)),spotsOf(t).length?goalList(spotsOf(t).slice(0,12)):el('p','sub',t.goals[0]||t.summary),carried(t)]}))};
+    return[el('div','acts',place(t)?button('btn main',()=>go(place(t),2.2),svg('map',15),'Show on map'):null,done,(()=>{const a=link(t);a.className='btn';a.textContent='Guide page';return a})()),el('div','kinds',...marks(id)),progress(t),taskPics(id,spotsOf(t)),spotsOf(t).length?goalList(spotsOf(t).slice(0,12),id):el('p','sub',t.goals[0]||t.summary),carried(t)]}))};
   const act=by('active');block('On your trip ('+act.filter(([i])=>onTrip.has(i)).length+')',act.filter(([i])=>onTrip.has(i)));block('Your other quests ('+act.filter(([i])=>!onTrip.has(i)).length+')',act.filter(([i])=>!onTrip.has(i)));
   const free=by('available'),spots={};for(const[id,t]of free)(spots[t.region]||(spots[t.region]=[])).push([id,t]);
   if(free.length)out.push(el('h2','','Ready to accept ('+free.length+')'));
@@ -595,7 +633,7 @@ function glide(t){clamp(t);cancelAnimationFrame(anim);if(!v||matchMedia('(prefer
 function fitTo(points,most=3){const q=points.map(world),xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),W=cv.clientWidth,H=cv.clientHeight,x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   const z=Math.max(minZoom(),Math.min(most,(W-150)/Math.max(x1-x0,60),(H-210)/Math.max(y1-y0,60)));return{z,x:W/2-z*(x0+x1)/2,y:Math.max(H/2+20-z*(y0+y1)/2,112-z*y0)}}
 let followZ=load('followZ',5),me=null,shown=null,trail=[],began=false;
-function target(){const s=picked();if(mode==='follow'&&S.position){const w=world(S.position),z=rich!=null?Math.max(followZ,8):followZ;return{z,x:cv.clientWidth/2-w[0]*z,y:cv.clientHeight/2-w[1]*z}}if(mode==='mine'){const q=Object.values(S.tasks).filter(t=>t.status==='active').flatMap(t=>spotsOf(t).length?spotsOf(t):t.about?[t.about]:[]);if(q.length)return fitTo([...q,...(s?s.route:[]),...(S.position?[S.position]:[])])}
+function target(){const s=picked();if(mode==='follow'&&S.position&&S.guess?.flying?.x!=null)return flightView();if(mode==='follow'&&S.position){const w=world(S.position),z=rich!=null?Math.max(followZ,8):followZ;return{z,x:cv.clientWidth/2-w[0]*z,y:cv.clientHeight/2-w[1]*z}}if(mode==='mine'){const q=Object.values(S.tasks).filter(t=>t.status==='active').flatMap(t=>spotsOf(t).length?spotsOf(t):t.about?[t.about]:[]);if(q.length)return fitTo([...q,...(s?s.route:[]),...(S.position?[S.position]:[])])}
   return mode==='trip'&&s?fitTo([...s.route,s.lz,s.out,...(s.leave&&S.position?[s.leave,S.position]:[]),...(S.position&&gap(S.position,s.lz)<12?[S.position]:[])]):fitTo([...L.lz,...L.top_loot,...S.plan.stops.map(q=>({x:q.x,y:q.y}))])}
 function frame(m){mode=m;moved=false;controls();glide(target())}
 function free(){if(!moved){moved=true;controls()}}
@@ -746,13 +784,13 @@ function draw(){
     disc(p[0],p[1],19,'#35d9f030');shadow(1);disc(p[0],p[1],10,'#fff');shadow(0);disc(p[0],p[1],7.5,'#12a9c4');cx.globalAlpha=1;block(p[0],p[1],12);
     labels.push({t:mateName(m,team)+(off?', no signal':''),x:p[0],y:p[1],rx:15,ry:14,c:'#9af0fb',f:'600 14px Bahnschrift',pr:-1});hits.push({k:'mate'+m.id,x:p[0],y:p[1],r:14,tip:[mateName(m,team),mateWay(m)+'within about '+Math.round(m.off/10)*10+' m'],act:null})}
   if(S.position){const p=at(S.position),g=S.position!==S.fix?S.guess:null;
-    const fly=g&&g.flying;if(fly&&fly.to){const q=at(fly);cx.beginPath();cx.moveTo(...p);cx.lineTo(...q);cx.setLineDash([3,7]);cx.lineCap='round';cx.lineWidth=4;cx.strokeStyle='#000a';cx.stroke();cx.lineWidth=2.5;cx.strokeStyle='#8dffb4';cx.stroke();cx.setLineDash([]);cx.lineCap='butt';disc(q[0],q[1],5,'#8dffb4')}
+    const fly=g&&g.flying;if(fly&&fly.to){const q=at(fly);cx.beginPath();cx.moveTo(...p);cx.lineTo(...q);cx.setLineDash([12,8]);cx.lineCap='round';cx.lineWidth=8;cx.strokeStyle='#000a';cx.stroke();cx.lineWidth=4.5;cx.strokeStyle='#8dffb4';cx.stroke();cx.setLineDash([]);cx.lineCap='butt';cx.beginPath();cx.arc(q[0],q[1],30,0,7);cx.fillStyle='#fff06a26';cx.fill();cx.lineWidth=3;cx.strokeStyle='#fff06a';cx.stroke();badge(q[0],q[1],17,'#ffe94d','lz',{square:1,edge:'#fff'});block(q[0],q[1],30);labels.push({t:'Landing here: '+fly.to,x:q[0],y:q[1],rx:34,ry:34,c:'#fff06a',f:'700 18px Bahnschrift',pr:-3})}
     if(g&&!fly){const r=Math.max(20,g.off/97.5*px);cx.beginPath();cx.arc(p[0],p[1],r,0,7);cx.fillStyle='#3ee57716';cx.fill();cx.setLineDash([4,5]);cx.lineWidth=1.5;cx.strokeStyle='#3ee577a0';cx.stroke();cx.setLineDash([])}
     if(trail.length>1){cx.beginPath();trail.forEach((t,i)=>{const q=at(t);i?cx.lineTo(...q):cx.moveTo(...q)});cx.lineTo(...p);cx.lineWidth=3;cx.lineJoin='round';cx.strokeStyle='#3ee57799';cx.stroke()}
     if(S.guess&&S.guess.heading!=null){cx.save();cx.translate(p[0],p[1]);cx.rotate((shown?shown.h:S.guess.heading)*Math.PI/180);cx.beginPath();cx.moveTo(0,-25);cx.lineTo(8,-11);cx.lineTo(-8,-11);cx.closePath();cx.fillStyle='#8dffb4';shadow(1);cx.fill();shadow(0);cx.restore()}
     if(fly){disc(p[0],p[1],25,'#3ee57730');badge(p[0],p[1],16,'#3ee577','heli',{edge:'#fff'});block(p[0],p[1],17)}
     else{disc(p[0],p[1],19,'#3ee57730');shadow(1);disc(p[0],p[1],10,'#fff');shadow(0);disc(p[0],p[1],7.5,'#1fc65c');block(p[0],p[1],12)}
-    labels.push({t:fly?(fly.to?'Landing at '+fly.to+' in '+Math.floor(fly.left/60)+':'+String(fly.left%60).padStart(2,'0'):'You, in the air'):g?(g.lost?'You were around here':'You, roughly'):'You',x:p[0],y:p[1],rx:fly?22:15,ry:fly?21:14,c:'#8dffb4',f:'600 14px Bahnschrift',pr:-1});hits.push({k:'me',x:p[0],y:p[1],r:14,tip:fly?['You, in a helicopter','Followed from your map to the landing zone']:g?['You, estimated','Within about '+Math.round(g.off/10)*10+' m. Last sure '+ago(S.fix.at)]:['You','Cell '+cell(S.position)+', '+ago(S.position.at)],act:null})}
+    labels.push({t:fly?'You':g?(g.lost?'You were around here':'You, roughly'):'You',x:p[0],y:p[1],rx:fly?22:15,ry:fly?21:14,c:'#8dffb4',f:'600 14px Bahnschrift',pr:-1});hits.push({k:'me',x:p[0],y:p[1],r:14,tip:fly?['You, in a helicopter','Followed from your map to the landing zone']:g?['You, estimated','Within about '+Math.round(g.off/10)*10+' m. Last sure '+ago(S.fix.at)]:['You','Cell '+cell(S.position)+', '+ago(S.position.at)],act:null})}
   for(const[n,r]of Object.entries(L.regions)){const p=at(r);if(inside(p,90))labels.push({t:region(n),x:p[0],y:p[1],rx:0,ry:0,c:'#fff',f:'600 '+(px>18?19:16)+'px Bahnschrift',pr:1,mid:true})}
 
   // names: placed most important first, and only where there is free room
@@ -791,7 +829,7 @@ function openPlace(h){
   open(h.name,'Near '+region(h.region)+', cell '+cell(h),[...(lz?[row('lz','var(--lz)','Land at '+lz.name,far(gap(lz,h)))]:[]),...Object.entries(boxes).sort((a,b)=>order.indexOf(a[1].kind)-order.indexOf(b[1].kind)||b[1].n-a[1].n).map(([n,b])=>row(b.kind,colour[b.kind],n,'×'+b.n))]);draw()}
 function openLz(z){sel=z;const st=S.lz[z.name],near=L.hotspots.map(h=>[h,gap(h,z)]).filter(h=>h[1]<12).sort((a,b)=>a[1]-b[1]).slice(0,3);
   open(z.name,'Cell '+cell(z)+(S.position?', '+far(gap(S.position,z))+' from you':''),[st==='open'?row('check','var(--you)','Unlocked, you can fly here'):st==='locked'?row('lock','var(--go)','Not unlocked yet, it is missing from your in-game map'):row('find','var(--dim)','Not checked yet. Zoom in here on your in-game map'),...near.map(([h,d])=>row('star','var(--soft)',h.name,far(d)))]);draw()}
-function openTask(id){const t=S.tasks[id];sel=null;open(t.name,[t.vendor,region(t.region)].filter(Boolean).join(', '),t.goals.slice(0,8).map(g=>row('task','var(--go)',g)),[(()=>{const a=link(t);a.className='btn';a.textContent='Open guide page';return a})()]);const p=taskPics(id,spotsOf(t));if(p)$('card').querySelector('.sub').after(p);draw()}
+function openTask(id){const t=S.tasks[id];sel=null;open(t.name,[t.vendor,region(t.region)].filter(Boolean).join(', '),t.goals.slice(0,8).map(g=>row('task','var(--go)',g)),[button('btn main',()=>show(id),svg('find',15),'Pictures and notes'),(()=>{const a=link(t);a.className='btn';a.textContent='Open guide page';return a})()]);const p=taskPics(id,spotsOf(t));if(p)$('card').querySelector('.sub').after(p);draw()}
 async function find(id){
   if(finding?.id===id)return stopFind();
   const spots=await(await fetch('/find/'+id)).json();finding={id,name:S.items[id],spots};clusterKey='';$('card').hidden=true;sel=null;
@@ -818,11 +856,11 @@ cv.onpointermove=e=>{
 cv.onpointerup=e=>{const was=press;press=null;cv.className='';if(was&&!was.go){const h=under(...local(e));if(h&&h.act){$('tip').hidden=true;h.act()}else if(!$('card').hidden||sel)shut()}};
 cv.onpointercancel=()=>{press=null;cv.className=''};
 cv.onpointerleave=()=>{$('tip').hidden=true;if(hot){hot=null;draw()}};
-addEventListener('keydown',e=>{if(e.key==='Escape'){if($('watch').classList.contains('full')){bigger(false);return}if(!$('big').hidden){$('big').hidden=true;return}if(finding)stopFind();else shut()}});
+addEventListener('keydown',e=>{if(showing&&!/INPUT|TEXTAREA/.test(e.target.tagName)&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();show(showing.id,showing.i+(e.key==='ArrowRight'?1:-1));return}if(e.key==='Escape'){if($('watch').classList.contains('full')){bigger(false);return}if(!$('big').hidden){$('big').hidden=true;return}if(showing){hideShow();return}if(finding)stopFind();else shut()}});
 new ResizeObserver(()=>draw()).observe(cv);
 
 // ---------------------------------------------------------------- keep in step with the game
-function render(){head();const k=JSON.stringify([S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.practice.on,S.practice.mb>>4]);if(k!==drawn){drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
+function render(){head();if(flightKey!==undefined)flight();const k=JSON.stringify([S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
 let busy=false;
 async function poll(){if(busy)return;busy=true;try{if(!L){L=await(await fetch('/layers')).json();S=await(await fetch('/state')).json();controls()}else S=await(await fetch('/state')).json();S.fix=S.position;scanning();place();render();news()}
   catch(e){const n=$('note');n.textContent=e instanceof TypeError&&/fetch/i.test(e.message)?'The helper has stopped. Start it again from its desktop shortcut.':'Something went wrong in this window: '+e.message;n.className='bad'}finally{busy=false}}
@@ -830,7 +868,9 @@ document.fonts.load('600 14px Bahnschrift').finally(poll);setInterval(poll,1500)
 
 // ---------------------------------------------------------------- news: a new version, or fresh data
 let newsKey='';const hushed=()=>load('hushed','');
-function news(){const u=S.updates,o=u?.offer&&hushed()!==u.offer?u.offer:null,k=o||'';if(k===newsKey)return;newsKey=k;const b=$('news');b.hidden=!o;if(!o)return;
+function news(){const u=S.updates;if(u?.ready){const k='ready'+u.ready,b=$('news');if(k===newsKey)return;newsKey=k;if(hushed()===k){b.hidden=true;return}b.hidden=false;
+    b.replaceChildren(el('span','','Version '+u.ready+' is ready. It goes in by itself the next time you open the helper.'),button('btn main',async()=>{b.replaceChildren(el('span','','Restarting…'));if(!await tell('/update',{}))b.replaceChildren(el('span','','That did not work. Close the helper and open it again.'))},'Restart now'),button('btn',()=>{store('hushed',k);b.hidden=true},'Later'));return}
+  const o=u?.offer&&hushed()!==u.offer?u.offer:null,k=o||'';if(k===newsKey)return;newsKey=k;const b=$('news');b.hidden=!o;if(!o)return;
   const a=el('a','btn main','Get it');a.href=u.page;a.target='_blank';a.rel='noreferrer';b.replaceChildren(el('span','','Version '+o+' is out. Close the helper, then replace the old file. Your progress stays.'),a,button('btn',()=>{store('hushed',o);b.hidden=true},'Later'))}
 
 // ---------------------------------------------------------------- a shared screen from Discord
@@ -877,6 +917,27 @@ function arrive(){if(!S||!L||!S.position||!L.sites.length||!me||me.lost)return;c
 
 // ---------------------------------------------------------------- live position
 // The helper is asked about ten times a second; the dot glides between answers.
+// Where the helicopter takes you: before you fly, in the air, and what comes after landing.
+const wayTo=(a,b)=>['east','north-east','north','north-west','west','south-west','south','south-east'][(Math.round(Math.atan2(b.y-a.y,b.x-a.x)/(Math.PI/4))+8)%8];
+const byPlace=p=>'near '+nearRegion(p),clock=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+const preflight=s=>s&&S.position&&!s.walk&&!s.over&&!s.leave&&!S.guess?.flying&&gap(S.position,s.lz)>4;
+let flightKey='',flightAll=0,flightTo='';
+function flight(){
+  const b=$('flight'),f=S.guess?.flying,s=picked(),pre=!f&&preflight(s);
+  if(!f)flightAll=0;
+  if(!f&&!pre||finding||inTown!=null){b.hidden=true;flightKey='';return}
+  b.hidden=false;b.classList.toggle('low',!$('layers').hidden&&$('layers').offsetHeight>0);
+  const todo=s?s.route.filter(r=>!r.been):[],walk=(from,p)=>far(gap(from,p))+' '+wayTo(from,p),what=p=>p.tasks.map(t=>S.tasks[t].name).slice(0,2).join(' and ');
+  if(pre){const k='pre'+s.lz.name+cell(S.position)+todo.length;if(k===flightKey)return;flightKey=k;
+    b.replaceChildren(chip('heli','var(--you)'),el('div','',el('b','','Fly to ',el('em','',s.lz.name.toUpperCase())),el('span','',walk(S.position,s.lz)+' of you, '+byPlace(s.lz)+'. Pick '+s.lz.name.toUpperCase()+' on your in-game map.'),todo[0]?el('span','then','After landing: '+walk(s.lz,todo[0])+' to '+what(todo[0])):null),button('btn',()=>{moved=true;sel=null;glide(fitTo([S.position,s.lz,...todo.slice(0,1)]));controls()},svg('map',14),'Show flight'));return}
+  flightAll=Math.max(flightAll,f.left+1);const known=f.x!=null,home=/^base/i.test(f.to||''),k=f.to+cell(s?.lz||{x:0,y:0})+todo.length;
+  if(k!==flightKey){flightKey=k;const next=known&&todo.length?todo.reduce((a,r)=>gap(f,r)<gap(f,a)?r:a):null,same=s&&f.to===s.lz.name,to=same?todo[0]:next;
+    b.replaceChildren(chip('heli','var(--you)'),el('div','',el('b','','Flying to ',el('em','',(f.to||'a place not read yet').toUpperCase())),el('span','where'),
+      home?el('span','then','Going home. Hand in your quests and loot.'):to?el('span',same?'then':'other',same?'After landing: '+walk(f,to)+' to '+what(to):'Your trip starts at '+s.lz.name.toUpperCase()+'. From here the nearest stop is '+walk(f,to)+': '+what(to)):null),el('div','left'),el('i'))}
+  b.querySelector('.where').textContent=known?walk(S.position,f)+' from here'+(home?'':', '+byPlace(f)):'Open your in-game map so the helper can read where';
+  b.querySelector('.left').textContent=clock(f.left);b.querySelector('i').style.width=Math.min(100,100*(1-f.left/flightAll))+'%'}
+// What has to be on screen in the air: you, where you land, and the first stop there.
+const flightView=()=>{const f=S.guess.flying,s=picked(),t=s?s.route.filter(r=>!r.been):[],n=t.length?t.reduce((a,r)=>gap(f,r)<gap(f,a)?r:a):null;return fitTo([S.position,f,...(n&&gap(f,n)<15?[n]:[])],4)};
 function place(){if(!S||!S.fix)return;if(me)S.guess=me;S.position=better()&&shown?{...S.fix,x:shown.x,y:shown.y}:S.fix}
 // What you are looking at in the game: keep it, sell it or leave it.
 let lookKey='';const money=n=>'$'+Math.round(n).toLocaleString('en-US');
@@ -885,17 +946,20 @@ function looked(l){const k=l?JSON.stringify(l):'';if(k===lookKey)return;lookKey=
   b.replaceChildren(el('b','',l.name),el('span','do',say),...l.why.map(w=>el('span','',w)),...(l.price?[el('span','','Sells for about '+money(l.price)+(l.slots>1?', '+money(l.price/l.slots)+' a slot':''))]:[]))}
 async function where(){
   try{if(S&&!document.hidden){const both=await(await fetch('/me')).json(),g=both.me;looked(both.look);
-    mates=both.team;if(mates.route!==teamRoute){const first=teamRoute===undefined;teamRoute=mates.route;if(!first){pickKey=null;await poll();tab='trip';say('Your teammate shared this route with you.');frame('trip')}}
+    mates=both.team;matesAt=performance.now();if(mates.route!==teamRoute){const first=teamRoute===undefined;teamRoute=mates.route;if(!first){pickKey=null;await poll();tab='trip';say('Your teammate shared this route with you.');frame('trip')}}
     if(g){if(!me||g.since!==me.since){trail=[];shown=null}                       // your map just gave the true spot
       me=g;if(!shown)shown={x:g.x,y:g.y,h:g.heading??0};
       const l=trail[trail.length-1];if(!l||gap(l,g)>.03){trail.push({x:g.x,y:g.y});if(trail.length>1500)trail.shift()}
-      if(!began&&g.walked>15&&g.moving){began=true;if(!moved){sel=null;mode='follow';controls()}}}}}catch(e){}
+      if(g.flying&&g.flying.to!==flightTo){flightTo=g.flying.to;if(mode!=='follow'||!moved){moved=false;sel=null;mode='follow';controls()}}if(!g.flying)flightTo='';if(!began&&g.walked>15&&g.moving){began=true;if(!moved){sel=null;mode='follow';controls()}}}place();flight()}}catch(e){console.warn(e)}
   setTimeout(where,90)}
 let last=0,still='',stillMates='';
-function glideMates(dt){const e=1-Math.exp(-Math.min(dt,200)/450),k=[];for(const m of mates?.mates||[]){if(!m.placed)continue;const s=mateAt[m.id]||(mateAt[m.id]={x:m.x,y:m.y,h:m.heading??0});
-  if(gap(s,m)>3){s.x=m.x;s.y=m.y}s.x+=(m.x-s.x)*e;s.y+=(m.y-s.y)*e;if(m.heading!=null)s.h+=((m.heading-s.h+540)%360-180)*e;k.push(m.id,s.x.toFixed(3),s.y.toFixed(3),s.h.toFixed(0),m.off,m.quiet>20)}return k.join()}
+// A teammate's dot runs on at their last speed between messages, and slides over small corrections.
+// .1 s for the way through the relay, .15 s for the sliding itself; it stops running on after a second without news.
+const turn=(a,b)=>((b-a)%360+540)%360-180;
+function glideMates(dt){const e=1-Math.exp(-Math.min(dt,200)/150),k=[];for(const m of mates?.mates||[]){if(!m.placed)continue;const s=mateAt[m.id]||(mateAt[m.id]={x:m.x,y:m.y,h:m.heading??0});
+  const t=Math.min((m.ago??0)+(performance.now()-matesAt)/1000,1)+.25,x=m.x+(m.vx||0)*t,y=m.y+(m.vy||0)*t;if(gap(s,m)>3){s.x=x;s.y=y}s.x+=(x-s.x)*e;s.y+=(y-s.y)*e;if(m.heading!=null)s.h+=turn(s.h,m.heading)*e;k.push(m.id,s.x.toFixed(3),s.y.toFixed(3),s.h.toFixed(0),m.off,m.quiet>20)}return k.join()}
 function tick(n){requestAnimationFrame(tick);const dt=n-last;if(dt<32)return;last=n;if(!S||!v)return;const mk=glideMates(dt),changed=mk!==stillMates;stillMates=mk;if(!me||!shown){if(changed)draw();return}      // about 30 pictures a second at most
-  const e=1-Math.exp(-Math.min(dt,200)/160);shown.x+=(me.x-shown.x)*e;shown.y+=(me.y-shown.y)*e;if(me.heading!=null)shown.h+=((me.heading-shown.h+540)%360-180)*e;
+  const e=1-Math.exp(-Math.min(dt,200)/160);shown.x+=(me.x-shown.x)*e;shown.y+=(me.y-shown.y)*e;if(me.heading!=null)shown.h+=turn(shown.h,me.heading)*e;
   place();arrive();const k=[shown.x.toFixed(4),shown.y.toFixed(4),shown.h.toFixed(1),me.off,mode,mk].join();if(k===still)return;still=k;
   if(mode==='follow'&&!moved&&!press){cancelAnimationFrame(anim);const t=clamp(target()),d=Math.hypot(t.x-v.x,t.y-v.y)+Math.abs(t.z-v.z)*400;v=d<2?t:{z:v.z+(t.z-v.z)*.35,x:v.x+(t.x-v.x)*.35,y:v.y+(t.y-v.y)*.35};if(d>=2)still=''}
   draw()}
