@@ -17,7 +17,7 @@ from .team import Team
 from .loot import Advice
 from .match import ItemMatcher, TaskMatcher
 from .paths import CODE, FROZEN, HOME as ROOT
-from .planner import Planner
+from .planner import Planner, shortest
 from .pvp import REPORTED
 from .quests import Details
 from .state import State
@@ -30,7 +30,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.7"
+VERSION = "1.8"
 
 
 class Helper:
@@ -40,6 +40,7 @@ class Helper:
         self.state = State(state_path or root / "data" / "state.json")
         self.planner = Planner(self.guide)
         self.plan_key = self.plan = None
+        self.before = []                # routes to go back to with Undo
         self.near = []                  # quests close to your trip it may ask about
         self.towns = Towns(self.guide, root / "data")
         self.details = Details(self.guide, root / "data" / "quests")
@@ -102,7 +103,7 @@ class Helper:
                     u["pick_up" if guests[t] == "free" else "theirs"] = [*u.get("pick_up" if guests[t] == "free" else "theirs", []), t]
             trip = next((s for s in self.plan["stops"] if not s["over"]), None)
             options = {t: "free" for t, s in tasks.items() if s == "available"} | {t: "mate" for t in mates} | {t: "own" for t, s in tasks.items() if s == "active"}
-            self.near = self.planner.nearby(trip, options, pos, details, been, ask["no"]) if trip else []
+            self.near = self.planner.nearby(trip, options, pos, details, been | {f"{s['x']:.2f},{s['y']:.2f}" for s in self.state.d["trip"].get("skip", ())}, ask["no"]) if trip else []
             both = wants and self.planner.team({t: tasks[t] for t in tasks if t in g["tasks"]}, wants, pos, have, details, goals, built, now, outposts, been, time.time())
             if both:
                 self.plan["stops"].insert(0, both)
@@ -111,7 +112,7 @@ class Helper:
                 key = self.plan["stops"]
                 key.insert(len(key) if trip["over"] else 0, trip)
         plan = self.plan
-        used |= {q["task"] for q in self.near} | extra | {t for s in plan["stops"] for u in [s, *s["then"]] for t in u.get("theirs") or ()}
+        used |= {t for r in (st.d.get("trip"), theirs) for s in (r or {}).get("skip", ()) for t in s["tasks"]} | {q["task"] for q in self.near} | extra | {t for s in plan["stops"] for u in [s, *s["then"]] for t in u.get("theirs") or ()}
         items = {i for t in used for i in g["tasks"][t]["items"]} | set(have)
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
@@ -121,7 +122,7 @@ class Helper:
             "tasks": {t: dict(self.task(t, tasks.get(t, "theirs"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
             "keys": {k: g["keys"][k] for s in plan["stops"] for k in s["keys"]},
-            "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
+            "undo": len(self.before), "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
             "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")},
         }
 
@@ -140,6 +141,8 @@ class Helper:
         if tid not in self.guide["tasks"] or not trip or do == "add" and not q:
             raise ValueError
         with self.state.lock:
+            if do != "no":
+                self.remember()
             a["no"].pop(tid, None)
             if do == "add":
                 for g in q["goals"]:
@@ -157,6 +160,115 @@ class Helper:
                         s["goals"] = [g for g in s["goals"] if g["task"] != tid]
         self.plan_key = None
 
+    def remember(self):
+        """So Undo can bring back the route as it is now."""
+        d = self.state.d
+        self.before = self.before[-19:] + [json.dumps({k: d.get(k) for k in ("trip", "shared", "asked")})]
+
+    def undo(self):
+        with self.state.lock:
+            self.state.d.update(json.loads(self.before.pop()))
+        self.plan_key = None
+
+    def change(self, d):
+        """You change the route yourself. d: kind (held, shared or team: which trip) and do:
+        order (stops, as [x, y] in your order), best, skip or back (x, y), lz or out (name), add (task)."""
+        st, do, zones = self.state, d["do"], {z["name"]: z for z in self.planner.lz}
+        at = lambda p: (float(p[0]), float(p[1]))
+        same = lambda s, p: hypot(s["x"] - p[0], s["y"] - p[1]) < .8
+        with st.lock:
+            trip = next((t for t in self.plan["stops"] if (t.get(d["kind"]) if d["kind"] != "held" else not t.get("team") and not t.get("shared") and not t["over"])), None)
+            if not trip:
+                raise ValueError
+            left = [p for p in trip["route"] if not p["been"]] or trip["route"]
+            old = json.dumps({k: st.d.get(k) for k in ("trip", "shared", "asked")})
+            if d["kind"] == "held":
+                r = dict(st.d["trip"], skip=list(st.d["trip"].get("skip", [])))
+            elif d["kind"] == "team":           # from here on it is a route of its own
+                r = {"region": trip["region"], "stops": [{k: p[k] for k in ("x", "y", "rough", "tasks")} for p in left], "lz": trip["lz"]["name"], "out": trip["out"]["name"],
+                     "back": trip["back"]["name"] if trip["back"] and trip["back"]["take"] else None, "own": True, "skip": []}
+            else:
+                r = dict(st.d["shared"], stops=list(st.d["shared"]["stops"]), skip=list(st.d["shared"].get("skip", [])))
+            mine = d["kind"] == "held"
+            if do == "order":
+                want = [at(p) for p in d["stops"]]
+                rank = lambda s: next((i for i, p in enumerate(want) if same(s, p)), len(want))
+                if mine:
+                    r.update(order=[[p["x"], p["y"]] for p in sorted(trip["route"], key=rank)], mine=True)
+                else:
+                    r["stops"].sort(key=rank)
+            elif do == "best":
+                if mine:
+                    r.update(order=[], mine=False)
+                else:
+                    r["stops"] = shortest(zones[r["lz"]], r["stops"], [zones[r["out"]]])[0]
+            elif do == "skip":
+                p = at((d["x"], d["y"]))
+                gone = [s for s in left if same(s, p)]
+                if not gone or len(gone) == len(left):          # an empty route is no route
+                    raise ValueError
+                goals = [g for s in [trip, *trip["then"]] for g in s["goals"] if same(g, p)]
+                r["skip"] += [{k: s[k] for k in ("x", "y", "rough", "tasks")} | {"goals": goals, "i": left.index(s)} for s in gone]
+                if not mine:
+                    r["stops"] = [s for s in r["stops"] if not same(s, p)]
+            elif do == "back":
+                p = at((d["x"], d["y"]))
+                again = [s for s in r["skip"] if same(s, p)]
+                r["skip"] = [s for s in r["skip"] if not same(s, p)]
+                for s in again:                                 # to the place in the order it had
+                    if mine:
+                        r["order"] = [*r["order"][:s["i"]], [s["x"], s["y"]], *r["order"][s["i"]:]]
+                        self.put(r, s["goals"])
+                    else:
+                        r["stops"].insert(s["i"], {k: s[k] for k in ("x", "y", "rough", "tasks")})
+            elif do in ("lz", "out"):
+                if zones[d["name"]]["state"] != "open" and any(z["state"] == "open" for z in zones.values()):
+                    raise ValueError
+                r[do] = d["name"]
+            elif do == "add":
+                self.add(d["task"], r, mine, trip, left)
+            else:
+                raise ValueError
+            self.before = self.before[-19:] + [old]
+            st.d["trip" if mine else "shared"] = r
+            self.plan_key = None
+        st.save()
+
+    @staticmethod
+    def put(r, goals):
+        """More to do on the trip you are on."""
+        r["stops"] = [dict(s) for s in r["stops"]]
+        for g in goals:
+            s = next((s for s in r["stops"] if hypot(s["x"] - g["x"], s["y"] - g["y"]) <= 5), None)
+            if not s:
+                r["stops"].append(s := {"x": g["x"], "y": g["y"], "goals": []})
+            s["goals"] = [*s["goals"], g]
+
+    def add(self, tid, r, mine, trip, left):
+        a, status = self.asking(), self.state.status(tid)
+        goals = self.planner.places(tid, left, {tid: d} if (d := self.details.load(tid)) else {}, self.state.d["position"])
+        if not goals:
+            raise ValueError
+        near = lambda s, g: hypot(s["x"] - g["x"], s["y"] - g["y"])
+        r["skip"] = [s for s in r["skip"] if not any(near(s, g) < .8 for g in goals)]
+        if not mine:
+            for g in goals:
+                s = next((s for s in r["stops"] if near(s, g) < .8), None)
+                if s:
+                    s["tasks"] = [*dict.fromkeys([*s["tasks"], tid])]
+                else:
+                    new = {"x": g["x"], "y": g["y"], "rough": not g.get("exact", True) and g["kind"] != "hunt", "tasks": [tid]}
+                    way = [trip["lz"], *r["stops"], trip["out"]]        # in where it costs the least walking
+                    i = min(range(1, len(way)), key=lambda i: near(way[i - 1], g) + near(g, way[i]) - near(way[i - 1], way[i]))
+                    r["stops"].insert(i - 1, new)
+            return
+        self.put(r, goals)
+        a["no"].pop(tid, None)
+        if status != "active":
+            if status != "available" and self.team.wants().get(tid) != "active":
+                raise ValueError
+            a["add"][tid] = "free" if status == "available" else "mate"
+
     def held(self):
         """The trip you are on, unless you have not touched it for hours."""
         h = self.state.d.get("trip")
@@ -164,7 +276,9 @@ class Helper:
 
     def hold(self, stops):
         first = next((s for s in stops if not s["over"]), None)
-        self.state.d["trip"] = first and self.planner.hold(first) | {"at": time.time()}
+        old = self.state.d.get("trip") or {}
+        yours = {k: old[k] for k in ("mine", "skip", "out") if first and first.get("held") and k in old}       # what you changed yourself stays
+        self.state.d["trip"] = first and self.planner.hold(first) | yours | {"at": time.time()}
 
     def choose(self, i, region):
         """You picked another trip: that one stays from now on."""
@@ -172,6 +286,7 @@ class Helper:
         if trip["region"] != region:                    # the plan just changed
             raise ValueError
         if not trip.get("team") and not trip.get("shared"):
+            self.remember()
             self.hold([trip])
             self.state.d["asked"] = {"add": {}, "no": {}}
             self.plan_key = None
@@ -356,7 +471,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
@@ -386,6 +501,12 @@ def handler(helper, port=PORT):
                     up.restart = True
                     import webview
                     return webview.windows[0].destroy()
+                if self.path == "/change":
+                    helper.change(d)
+                    return self.send(b"{}", "application/json")
+                if self.path == "/undo":
+                    helper.undo()
+                    return self.send(b"{}", "application/json")
                 if self.path == "/pick":
                     helper.choose(int(d["i"]), d["region"])
                     return self.send(b"{}", "application/json")

@@ -24,6 +24,7 @@ To run from source instead: install Python 3.12, then `setup.cmd`.
 
 - **One trip for all of you:** in the Team tab, a trip that covers quests from each of you, marked by whose they are. Share route sends exactly those stops
 - **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
+- **Your route, your way:** every trip is listed at the top of the main screen and drawn on the map. Change route moves, skips or adds stops and picks the landing zones; clicking a stop, quest or landing zone on the map does the same. Your order stays until you change it, and Undo takes a change back
 - **Asks about quests close by:** when a quest of yours, of a teammate, or one you could accept lies close to the way ahead (`planner.nearby`), it asks if you want to add it. Nothing joins your trip until you say yes
 
 Positions, the names of your open quests and shared routes go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.

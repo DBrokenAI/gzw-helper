@@ -51,16 +51,18 @@ def shortest(start, points, exits=()):
     return best, length(best)
 
 
-def steady(start, order, old, exits=()):
+def steady(start, order, old, exits=(), fixed=False):
     """Your stops in the order you had them, new ones slipped in where they cost least,
-    unless that has become clearly longer than the best order."""
+    unless that has become clearly longer than the best order. fixed: you chose the order yourself."""
     def length(o):
         return dist(start, o[0]) + sum(dist(a, b) for a, b in zip(o, o[1:])) + min((dist(o[-1], z) for z in exits), default=0)
+    if not old:
+        return order
     rank = {id(p): next((i for i, (x, y) in enumerate(old) if hypot(p["x"] - x, p["y"] - y) < .8), None) for p in order}
     kept = sorted((p for p in order if rank[id(p)] is not None), key=lambda p: rank[id(p)])
     for p in (p for p in order if rank[id(p)] is None):
         kept = min((kept[:i] + [p] + kept[i:] for i in range(len(kept) + 1)), key=length)
-    return kept if length(kept) <= 1.25 * length(order) + 3 else order
+    return kept if fixed or length(kept) <= 1.25 * length(order) + 3 else order
 
 
 class Planner:
@@ -354,15 +356,23 @@ class Planner:
                 out.append({"task": tid, "kind": kind, "n": len(near), "of": len(goals), "off": round(off(first), 1), "extra": round(extra, 1), "x": first["x"], "y": first["y"], "goals": near})
         return sorted(out, key=lambda q: (q["kind"] == "free", q["extra"]))
 
+    def places(self, tid, route, details={}, pos=None):
+        """Where to go for a quest you add to a trip yourself: its places around the route, or else its nearest ones."""
+        goals = self._goals(tid, details.get(tid), pos)
+        far = lambda g: min(dist(g, p) for p in route)
+        reach = max(10, min(map(far, goals), default=0) + 5)
+        return [g for g in goals if far(g) <= reach]
+
     def _held(self, keep, everything, active, waiting, stop):
         """The kept trip's stops with what is still to do there, plus goals beside its route."""
         have = {}
         for g in everything:
             have.setdefault(g["task"], []).append(g)
         beside = lambda g: g["task"] not in keep.get("no", ()) and any(hypot(g["x"] - x, g["y"] - y) <= 1.5 for x, y in keep["order"])
+        skipped = lambda g: any(hypot(g["x"] - s["x"], g["y"] - s["y"]) < .8 for s in keep.get("skip", ()))
         groups, used = [[] for _ in keep["stops"]], []
         for group, old in zip(groups, keep["stops"]):
-            for g in old["goals"]:
+            for g in (g for g in old["goals"] if not skipped(g)):
                 same = next((h for h in have.get(g["task"], ()) if dist(g, h) < .1 and h["text"] == g["text"]), None)
                 # Search spots are picked near you, so they change as you walk: keep the ones you set out for.
                 if same or g["kind"] == "hunt" and any(h["kind"] == "hunt" for h in have.get(g["task"], ())):
@@ -371,7 +381,7 @@ class Planner:
         if not used:
             return None
         for g in everything:
-            if not any(g is u for u in used) and beside(g) and not (g["kind"] == "hunt" and any(u["task"] == g["task"] for u in used)):
+            if not any(g is u for u in used) and beside(g) and not skipped(g) and not (g["kind"] == "hunt" and any(u["task"] == g["task"] for u in used)):
                 min(zip(groups, keep["stops"]), key=lambda c: dist(c[1], g))[0].append(g)
         return [s for s in map(stop, filter(None, groups)) if s["tasks"] or not active]
 
@@ -429,7 +439,7 @@ class Planner:
             order = shortest(first or pos, points, exits)[0]
         if keep:
             lz = next((z for z in usable if z["name"] == keep["lz"]), lz)
-            order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits)
+            order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits, keep.get("mine"))
         here = pos if trip["walk"] else lz
         if first:
             first.update(cells=round(dist(here, first), 1), way=way(here, first))
@@ -439,7 +449,7 @@ class Planner:
             here = p
         # Flying out again is part of the trip: the loot only counts once it is home.
         last = pos if trip["over"] and pos else order[-1]
-        leave = min(exits, key=lambda z: dist(last, z))
+        leave = next((z for z in usable if keep and z["name"] == keep.get("out")), None) or min(exits, key=lambda z: dist(last, z))
         trip["out"] = dict(leave, cells=round(dist(last, leave), 1), way=way(last, leave))
         trip["route"], trip["lz"] = order + ([] if trip["over"] else past), dict(lz, cells=order[0]["cells"], way=order[0]["way"])
         if trip["unlock"] and dist(order[0], trip["unlock"]) + 1 >= order[0]["cells"]:
@@ -470,7 +480,7 @@ class Planner:
             here = p
         last = here if left or not pos else pos
         first = (left or past)[0]
-        return trip | {"region": r["region"], "then": [], "score": 0, "shared": True, "over": not left, "walk": walk, "leave": None, "unlock": None, "back": back,
+        return trip | {"region": r["region"], "then": [], "score": 0, "shared": True, "own": bool(r.get("own")), "over": not left, "walk": walk, "leave": None, "unlock": None, "back": back,
                        "route": left + past, "lz": dict(lz, cells=first["cells"], way=first["way"]), "out": dict(out, cells=round(dist(last, out), 1), way=way(last, out))}
 
     def _back(self, points, outposts, now, starts, detour):
