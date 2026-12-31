@@ -30,7 +30,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.8"
+VERSION = "1.9"
 
 
 class Helper:
@@ -56,6 +56,7 @@ class Helper:
                     posts[name] |= {"v": 2, "y": round(posts[name]["y"] - .2, 2)}
         self.updates = None
         self.team = Team(self.state, self.guide, self.watcher.track.live, quests=self.open_quests)
+        self.watcher.squad, self.team.told = self.team.marks, self.told
 
     def open_quests(self):
         st = self.state
@@ -159,6 +160,14 @@ class Helper:
                     for s in trip["stops"]:
                         s["goals"] = [g for g in s["goals"] if g["task"] != tid]
         self.plan_key = None
+
+    def told(self, x, y):
+        """A teammate's map shows you here. Only news if yours was not looked at just now."""
+        t, now = self.watcher.track, time.time()
+        g = t.live()
+        if g and (g.get("flying") or not g["lost"] and (now - g["since"] < 10 or g["off"] < 20)):
+            return
+        t.hint(x, y, now, 15)
 
     def remember(self):
         """So Undo can bring back the route as it is now."""

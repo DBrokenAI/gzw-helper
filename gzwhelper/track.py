@@ -36,6 +36,7 @@ class Tracker:
         self.clear()
         if here and 0 <= time() - here[2] < 180:        # restarted a moment ago: carry on from there
             self.fixed, self.extra = tuple(here[:3]), here[3] + 20
+            self.blind = 999 if here[4:] == [True] else 0.0
 
     def clear(self):
         self.bins, self.blind = {}, 0.0         # seconds moved each way, by how fast the ground went by
@@ -153,6 +154,14 @@ class Tracker:
             else:
                 self.fixed, self.extra, self.blind = (f["x"], f["y"], f["end"]), 60, 999     # somewhere else by now
 
+    def lose(self):
+        """The game was closed: you may be anywhere when it is back."""
+        with self.lock:
+            if self.fixed:
+                at = self.guess()
+                self.clear()
+                self.fixed, self.blind = (at["x"], at["y"], self.fixed[2]), 999
+
     def hint(self, x, y, now, loose=6):
         """You are standing at something whose place is known. Good enough to
         stop drifting, too loose to learn your speed from."""
@@ -165,7 +174,7 @@ class Tracker:
     def saved(self):
         """What to remember through a restart."""
         g = self.live()
-        return dict(self.d, here=[g["x"], g["y"], time(), g["off"]]) if g else dict(self.d)
+        return dict(self.d, here=[g["x"], g["y"], time(), g["off"], g["lost"]]) if g else dict(self.d)
 
     def live(self):
         """Just what the moving dot needs, many times a second."""

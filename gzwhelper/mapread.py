@@ -118,19 +118,33 @@ def read_scale(ocr, frame):
     return {"ax": fx[0], "bx": fx[1], "ay": fy[0], "by": fy[1], "marks": fx[2] + fy[2]}
 
 
-def find_arrow(frame):
+def greens(frame):
+    """(your arrow, how many arrows, [squad mates]) in pixels. Both are the same green: a mate
+    is a small full square with a cross, the arrow is bigger and mostly empty around it."""
     y0, y1, x0, x1 = MAP_BOX
     hsv = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, (55, 190, 170), (72, 255, 255))
     for a, b, c, d in PANELS:
         mask[max(0, a - y0):b - y0, max(0, c - x0):d - x0] = 0
     n, _, st, cen = cv2.connectedComponentsWithStats(cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)))
-    hits = [(st[i, 4], cen[i]) for i in range(1, n)
-            if 90 <= st[i, 4] <= 900 and 12 <= st[i, 2] <= 42 and 12 <= st[i, 3] <= 42]
-    if len(hits) != 1:      # none, or something else looks the same: don't guess
-        return None, len(hits)
-    _, c = hits[0]
-    return (float(c[0] + x0), float(c[1] + y0)), 1
+    arrows, mates = [], []
+    for i in range(1, n):
+        _, _, w, h, area = st[i]
+        if 90 <= area <= 900 and 12 <= w <= 42 and 12 <= h <= 42:
+            square = w <= 18 and h <= 18 and abs(w - h) <= 2 and area > .72 * w * h
+            (mates if square else arrows).append((float(cen[i][0] + x0), float(cen[i][1] + y0)))
+    # Two arrows: something else looks the same, so don't guess.
+    return arrows[0] if len(arrows) == 1 else None, len(arrows), mates
+
+
+def find_arrow(frame):
+    return greens(frame)[:2]
+
+
+def places(points, scale):
+    """Pixels on the map picture as cells, without what cannot be on the map."""
+    out = [(round(scale["ax"] * x + scale["bx"], 2), round(scale["ay"] * y + scale["by"], 2)) for x, y in points] if scale else []
+    return [p for p in out if 60 < p[0] < 280 and 80 < p[1] < 200]
 
 
 def _lime(img):
@@ -169,8 +183,8 @@ def read_flight(ocr, frame):
 def read_map(ocr, frame):
     frame = normalise(frame)
     scale = read_scale(ocr, frame)
-    arrow, n = find_arrow(frame)
-    out = {"scale": scale, "arrow_px": arrow, "arrows": n, "position": None}
+    arrow, n, mates = greens(frame)
+    out = {"mates": places(mates, scale), "scale": scale, "arrow_px": arrow, "arrows": n, "position": None}
     if scale and arrow:
         x, y = scale["ax"] * arrow[0] + scale["bx"], scale["ay"] * arrow[1] + scale["by"]
         if 60 < x < 280 and 80 < y < 200:

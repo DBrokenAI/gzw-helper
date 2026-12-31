@@ -31,6 +31,7 @@ class Watcher(threading.Thread):
         self.stations = {l["name"].lower(): (d["id"], l["level"]) for d in guide["hideout"]["stations"] for l in d["levels"]}
         self.parts = {v["name"].lower(): k for k, v in guide["items"].items() if v["cat"] in ("hideout", "tools")}
         self.not_outposts = [z["name"] for z in guide["lz"]] + list(self.regions)
+        self.squad = lambda marks, now: None            # who wants to know where your squad is
         self.stop_flag = threading.Event()
         self.ocr = self.compass = None
         self.fit, self._sought, self._dark, self.seen = fit.Fit(state.d.get("fit")), 0.0, None, {}
@@ -47,6 +48,9 @@ class Watcher(threading.Thread):
                     from .ocr import Ocr
                     self.ocr = Ocr(threads=2)
                 if cap is None or cap.closed:
+                    if cap and not capture.user32.IsWindow(cap.hwnd):
+                        self.track.lose()
+                        cap = self.cap = None
                     found = capture.find_game_window()
                     if not found:
                         self.note, self.tab = "Waiting for the game to start", None
@@ -57,6 +61,7 @@ class Watcher(threading.Thread):
                 if not capture.user32.IsWindow(cap.hwnd):
                     cap.stop()
                     cap = self.cap = None
+                    self.track.lose()
                     continue
                 frame, _ = cap.latest()
                 if frame is None:
@@ -119,6 +124,9 @@ class Watcher(threading.Thread):
         self._prev = small
         if tab == "map" and self._scale and self._done and np.abs(small - self._done[1]).mean() < 0.35:
             self.fights(mapread.normalise(frame), now)      # a new circle is too small to count as a change
+            marks = mapread.places(mapread.greens(mapread.normalise(frame))[2], self._scale)       # your squad walking on
+            if marks:
+                self.squad(marks, now)
             f = self.track.flight
             at = f and now < f["end"] - 2 and mapread.find_heli(mapread.normalise(frame), self._scale)
             if at:                                          # so is your helicopter moving on
@@ -238,6 +246,8 @@ class Watcher(threading.Thread):
         if tab == "map":
             r = mapread.read_map(self.ocr, frame)
             self._scale = r["scale"]
+            if r["mates"]:
+                self.squad(r["mates"], now)
             if r["position"]:
                 st.see_position(r["position"], now)
                 self.practice.note(t=round(now, 2), fix=r["position"], guess=self.track.guess())

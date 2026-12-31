@@ -13,6 +13,7 @@ import secrets
 import threading
 import time
 import uuid
+from math import hypot
 
 from . import share
 
@@ -65,10 +66,11 @@ def number(v, low, high):
 
 class Team:
     def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}):
-        self.quests = quests
+        self.quests, self.told = quests, lambda x, y: None
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
         self.secret, self.path, self.v = None, [], (0, 0)
+        self.sent = {}
         old = state.d.get("team")
         if isinstance(old, str) and INVITE.fullmatch("GZWT1." + old):
             self._open(old)
@@ -178,6 +180,37 @@ class Team:
         for x in links:
             x.send(raw)
 
+    def marks(self, spots, now):
+        """Your in-game map shows your squad exactly. With one mark and one teammate it is clear whose it is;
+        with more, a mark counts for whoever is the only one close to it."""
+        out = []
+        with self.lock:
+            here = {i: m for i, m in self.mates.items() if now - m["at"] < GONE and m["p"]}
+            for i, m in here.items():
+                p, fair = m["p"], lambda p, s: hypot(p["x"] - s[0], p["y"] - s[1]) * 97.5 <= 2 * p["off"] + 100
+                if len(here) == len(spots) == 1:
+                    mine = spots if fair(p, spots[0]) or p["lost"] or p["off"] > 150 else []      # sure to be elsewhere: that is someone else
+                else:
+                    mine = [s for s in spots if fair(p, s) and not any(fair(o["p"], s) for j, o in here.items() if j != i)]
+                if len(mine) == 1:
+                    x, y = mine[0]
+                    m["true"] = {"x": x, "y": y, "at": now, "dx": x - p["x"], "dy": y - p["y"], "off": p["off"], "since": p["since"]}
+                    out.append([i, x, y])
+        for spot in out:
+            if now - self.sent.get(spot[0], 0) > 3:         # their own helper wants to know too
+                self.sent[spot[0]] = now
+                self.tell({"r": None, "s": spot})
+
+    @staticmethod
+    def best(m):
+        """A teammate's place: what your map showed, moved on by how they moved since, until their own map says better."""
+        p, t = m["p"], m.get("true")
+        if not p or not t or p["since"] > max(t["at"], t["since"]) + 2:
+            return p or {}
+        if abs(p["since"] - t["since"]) > 2:        # their helper took the hint over: it says it itself now
+            return p
+        return dict(p, x=round(p["x"] + t["dx"], 4), y=round(p["y"] + t["dy"], 4), off=max(8, p["off"] - t["off"] + 8), lost=p["lost"] and time.time() - t["at"] > 60, since=t["at"])
+
     def send_route(self, code):
         """Goes along with every message from now on, so a teammate who joins later gets it too."""
         with self.lock:
@@ -221,10 +254,14 @@ class Team:
                 if q is not None:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
-                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}}
+                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
+                s = d.get("s")
+                hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
                 r = d.get("r")
             except Exception:
                 return
+        if hint:
+            self.told(*hint)
         if r:
             self._route(r)
 
@@ -250,6 +287,6 @@ class Team:
     def view(self):
         with self.lock:
             now = time.time()
-            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **(m["p"] or {}), "placed": bool(m["p"]), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
+            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
             return {"on": bool(self.secret), "up": any(x.up for x in self.links), "mates": mates, "route": self.state.d.get("shared_id")}
