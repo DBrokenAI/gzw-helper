@@ -29,6 +29,7 @@ TOWNS = {"Sawmill": (139.3, 144.7), "Fort Narith": (143.1, 130.8), "Nam Thaven":
          "Tiger Bay": (198.3, 130.1), "Blue Lagoon": (203.2, 117.3), "Pha Lang Airfield": (182.7, 158.7), "YBL1": (142.5, 122.2),
          "Ground Zero": (168.4, 142.3)}
 KINDS = {"firearms": "weapons", "gear": "gear", "valuables": "valuables", "medical": "medical", "ammo": "ammo"}
+FORM = 2          # raise when guide.json changes shape, so every PC builds it again
 BESIDE = 6        # metres from a locked door that count as "behind it"
 WORTH = {"weapons": 3, "gear": 3, "valuables": 2, "medical": 1, "ammo": 1}
 
@@ -389,6 +390,7 @@ def build(raw, z):
             "summary": t.get("summaryEn") or "", "goals": goals, "rewards": t.get("rewards") or [],
             "zi": t.get("sourceAssetSlug") if t.get("sourceAssetSlug") in z["quests"] else None,
             "hand": [dict(h, pic="hand-" + slug_of(h["name"])) for h in z["hand"].get(t.get("sourceAssetSlug"), [])],
+            "mark": cell(*z["quests"][t["sourceAssetSlug"]]["location_px"]) if (z["quests"].get(t.get("sourceAssetSlug")) or {}).get("location_px") else None,
             "spots": spots, "items": sorted(need), "url": f"{BASE}/guide/task/{t['id']}/",
         }
 
@@ -426,7 +428,7 @@ def build(raw, z):
     regions.update({n: {"x": x, "y": y} for n, (x, y) in TOWNS.items() if n in regions})
     areas = [dict(cell(p["px"], p["py"]), name=p["name"]) for p in z["explorable_areas"] if p["name"]]
     return {
-        "built": time.strftime("%Y-%m-%d"), "source": BASE,
+        "form": FORM, "built": time.strftime("%Y-%m-%d"), "source": BASE,
         "game_version": tasks_t.get("liveVersion") or "", "checked": (tasks_t.get("reviewedAt") or "")[:10],
         "tasks": tasks, "items": items, "keys": keys, "upgrades": upgrades, "loot": loot, "item_spots": known,
         "lz": [dict(cell(p["px"], p["py"]), name=p["name"]) for p in z["landing_zones"]],

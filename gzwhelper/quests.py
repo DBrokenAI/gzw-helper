@@ -6,11 +6,19 @@ import json
 import re
 import threading
 import time
+from math import hypot
 from pathlib import Path
 
 from .build_data import UA, ZONE, cell
+from .corrections import ALSO, WRONG
 
 SAFE = re.compile(r"[a-z0-9-]+")
+FORM = 2            # raise when the saved details change, so every PC fetches them again
+FITS = 150          # metres an exact point may lie from the middle of its step's area
+
+
+def apart(a, b):
+    return hypot(a["x"] - b["x"], a["y"] - b["y"]) * 97.5
 
 
 class Details(threading.Thread):
@@ -51,7 +59,7 @@ class Details(threading.Thread):
                 return None
             try:
                 d = json.loads(f.read_text("utf8"))
-                if "caps" not in d:         # saved before hideout goals were kept
+                if d.get("v") != FORM:      # saved by an older version, with wrong places
                     return None
                 self.memory[tid] = d
             except ValueError:
@@ -61,7 +69,11 @@ class Details(threading.Thread):
     def fetch(self, tid):
         t = self.tasks[tid]
         q = self.get(f"quests/{t['zi']}")
-        d = {"spots": markers(q), "items": [], "caps": capabilities(q), "build": self.build}
+        todo = steps(q, WRONG.get(tid, ()))
+        if found_anywhere(t["hand"]) and not (q.get("location") or {}).get("radius") and not markers({"objectives": q.get("objectives")}, WRONG.get(tid, ())):
+            todo = [{"text": s["text"], "n": s["n"]} for s in todo]
+        todo += [dict(p, n=len(todo) + 1) for p in ALSO.get(tid, ())]
+        d = {"v": FORM, "spots": [s for s in todo if "x" in s], "steps": [s for s in todo if "x" not in s], "items": [], "caps": capabilities(q), "build": self.build}
         for h in t["hand"]:
             if not SAFE.fullmatch(h["slug"]):
                 continue
@@ -87,23 +99,89 @@ def capabilities(q):
     return out
 
 
-def markers(q):
-    """The spots the quest itself marks, with the goal they belong to."""
-    goals, loose = [], []
+def found_anywhere(hand):
+    """Ordinary loot a vendor asks for. The game marks no place for it, so any place would be a guess."""
+    return any(not h["slug"].startswith(("is-quest", "is-intel")) for h in hand)
 
-    def walk(objs):
+
+def steps(q, bad=()):
+    """What a quest asks, in the order you do it, each step with its own place.
+
+    Checked on 2026-12-30 against 65 marks on the in-game map: the game draws the
+    area of a step ("AreaCenter"), or the quest's own location when no step has one.
+    Exact points are finer, but some were copied from other quests. So a point only
+    counts when it lies in the area of its step.
+    bad: points known to be wrong."""
+    here = q.get("location") or {}
+    reach = max(FITS, (here.get("radius") or 0) / 100)
+    todo, loose = [], []
+
+    def read(o):
+        areas, points = [], []
+        for p in o.get("positions") or []:
+            if p.get("map_px") and "Scale3D" not in p.get("property", ""):      # that one is a size, not a place
+                c = cell(*p["map_px"])
+                if not any(apart(c, {"x": x, "y": y}) < 10 for x, y in bad):
+                    (areas if p.get("property") == "AreaCenter" else points).append(c)
+        return areas, points
+
+    def walk(objs, up):
         for o in objs or []:
-            for p in o.get("positions") or []:
-                if p.get("map_px"):
-                    (goals if o.get("visible") and o.get("description") else loose).append(
-                        dict(cell(*p["map_px"]), text=o.get("description") or "", exact=p.get("property") != "AreaCenter"))
-            walk(o.get("sub_objectives"))
+            areas, points = read(o)
+            text = o.get("description") if o.get("visible") else None
+            if not text:
+                if up:                                      # a hidden part of the step above it
+                    up["areas"] += areas
+                    up["points"] += points
+                elif o.get("condition_type") == "MapMarker" or areas or points:
+                    loose.extend(areas or points)
+                walk(o.get("sub_objectives"), up)
+                continue
+            step = {"text": text, "areas": areas, "points": points, "kind": o.get("condition_type"), "up": up, "parts": 0}
+            if up:
+                up["parts"] += 1
+            walk(o.get("sub_objectives"), step)             # you pick a thing up before you bring it
+            todo.append(step)
 
-    walk(q.get("objectives"))
-    if goals:
-        return goals
-    text = next((o["description"] for o in q.get("objectives") or [] if o.get("visible") and o.get("description")), q.get("name") or "")
-    return [dict(p, text=f"{text} (one of {len(loose)} possible spots)" if len(loose) > 1 else text) for p in loose]
+    walk(q.get("objectives"), None)
+    # A heading is not a step of its own: its parts are, and they lie in its area.
+    for s in todo:
+        if s["up"] and s["up"]["kind"] == "EmptyObjective" and not s["areas"] and not s["points"]:
+            s["areas"] = list(s["up"]["areas"])
+    todo = [s for s in todo if not (s["parts"] and s["kind"] == "EmptyObjective")]
+    strays = []
+    for s in todo:
+        fits = [p for p in s["points"] if not s["areas"] or min(apart(p, a) for a in s["areas"]) <= reach]
+        strays += [p for p in s["points"] if p not in fits]
+        s["points"] = fits
+    for s in todo:                                          # two steps with their points swapped
+        if s["areas"] and not s["points"]:
+            s["points"] = [p for p in strays if min(apart(p, a) for a in s["areas"]) <= FITS]
+    bare = [s for s in todo if not s["areas"] and not s["points"]]
+    if loose and bare:
+        first = next((s for s in bare if s["kind"] != "HandOver" or not s["parts"]), None)
+        if first:
+            first["areas"] = loose
+    if not any(s["areas"] or s["points"] for s in todo) and here.get("map_px") and todo:
+        first = next((s for s in todo if s["kind"] != "HandOver"), todo[0])
+        first["areas"] = [cell(*here["map_px"])]
+    out = []
+    for n, s in enumerate(todo, 1):
+        many = len(s["areas"]) if s["areas"] is loose else 0
+        text = s["text"] + (f" (one of {many} possible spots)" if many > 1 else "")
+        places = [dict(p, exact=True) for p in s["points"]] or [
+            dict(p, exact=False, **({"r": round(here["radius"] / 9750, 2)} if here.get("radius") else {})) for p in s["areas"]]
+        seen = set()
+        for p in places or [{}]:
+            if (p.get("x"), p.get("y")) not in seen:
+                seen.add((p.get("x"), p.get("y")))
+                out.append(dict(p, text=text, n=n))
+    return out
+
+
+def markers(q, bad=()):
+    """Only the steps that have a place."""
+    return [s for s in steps(q, bad) if "x" in s]
 
 
 def where_from(sources, zones):

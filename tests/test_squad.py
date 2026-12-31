@@ -75,3 +75,33 @@ def test_a_hint_only_counts_when_you_know_less(tmp_path):
     t.lose()
     h.told(151, 141)
     assert t.guess()["x"] == 151 and not t.guess()["lost"]
+
+
+def test_one_unlocked_landing_zone_is_enough_for_the_team(tmp_path, monkeypatch):
+    air = Air()
+    a, b = two(tmp_path, air)
+    a.start(), b.join(a.invite())
+    a.stop.set(), b.stop.set()
+    a.tell({"z": ["Echo 2", "Nowhere", 5]}), a.tell()       # and it is remembered between messages
+    assert b.unlocked() == ({"Echo 2": 1}, 1)
+    a.leave(), b.leave()
+
+    h = app.Helper(state_path=tmp_path / "h.json")
+    monkeypatch.setattr(h.details, "want", lambda ids: None)
+    zones, have = {z["name"]: z for z in h.guide["lz"]}, {}
+    monkeypatch.setattr(h.team, "unlocked", lambda: (have, 1))
+    tid, s = next((t, v["spots"][0]) for t, v in h.guide["tasks"].items() if len(v["spots"]) == 1 and v["spots"][0].get("exact"))
+    by = sorted(zones, key=lambda n: (zones[n]["x"] - s["x"]) ** 2 + (zones[n]["y"] - s["y"]) ** 2)
+    near, far = by[0], by[25]
+    h.state.d["places"]["lz"] = {far: [zones[far]["x"], zones[far]["y"]]}
+    h.state.see_tasks({tid: "active"})
+    trip = lambda: (h.view(), h.view())[1]["plan"]["stops"][0]
+    assert trip()["lz"]["name"] == far
+    have[near] = 1
+    t = trip()                                      # also on the trip you are already on
+    assert (t["lz"]["name"], t["lz"]["state"], t["out"]["name"]) == (near, "mate", near)
+    h.change({"kind": "held", "do": "lz", "name": far})
+    assert trip()["lz"]["name"] == far              # your own choice stays
+    have.clear()
+    h.undo()
+    assert trip()["lz"]["name"] == far              # nobody has it any more

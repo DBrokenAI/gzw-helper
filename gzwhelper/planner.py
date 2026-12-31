@@ -102,13 +102,14 @@ class Planner:
                     self.task_keys.setdefault(t, []).append(kid)
         self.key_names = sorted(((k["name"].lower(), kid) for kid, k in guide["keys"].items()), key=lambda x: -len(x[0]))
 
-    def learn(self, places):
+    def learn(self, places, team=()):
         """Landing zones you have unlocked show on your map. One that should have
-        been in view twice but wasn't, and was never seen, is still locked."""
+        been in view twice but wasn't, and was never seen, is still locked.
+        team: names your teammates have. One of you is enough to fly there together."""
         for r, (x, y) in places["region"].items():
             self.centre[r] = {"x": x, "y": y}      # where the game itself puts the name
         for z in self.lz:
-            z["state"] = "open" if z["name"] in places["lz"] else \
+            z["state"] = "open" if z["name"] in places["lz"] else "mate" if z["name"] in team else \
                 "locked" if places["absent"].get(z["name"], 0) >= 2 else "unknown"
 
     def containers(self, tables, start, n=3):
@@ -216,7 +217,7 @@ class Planner:
 
     def _goals(self, tid, extra, pos):
         t = self.g["tasks"][tid]
-        spots = t["spots"] or (extra or {}).get("spots")
+        spots = (extra or {}).get("spots") or t["spots"]        # the quest's own details know every step
         if spots:
             return [dict(s, task=tid, kind="goal") for s in spots]
         hunts = [dict(h, task=tid, kind="hunt", exact=False) for h in self.hunts(tid, extra)] if extra else []
@@ -251,8 +252,12 @@ class Planner:
             if not found and tid in active:
                 placeless.append(tid)
 
+        # Loot that lies anywhere is only a guess: it never pulls a trip its way while there are real places to go.
+        sure = any(g["kind"] != "hunt" and g["task"] in active for g in everything)
+        if sure:
+            placeless += sorted({g["task"] for g in everything if g["kind"] == "hunt" and g["task"] in active} - {g["task"] for g in everything if g["kind"] != "hunt"})
         # Group goals that sit close together, so one trip covers several.
-        left, stops = [g for g in everything if g["task"] not in guests], []
+        left, stops = [g for g in everything if g["task"] not in guests and not (sure and g["kind"] == "hunt")], []
         while left:
             seed = max(left, key=lambda g: sum(3 if o in active else 1 for o in {o["task"] for o in left if dist(g, o) <= NEAR}))
             group = [g for g in left if dist(seed, g) <= NEAR]
@@ -322,6 +327,10 @@ class Planner:
         return {"stops": [{"x": s["x"], "y": s["y"], "goals": s["goals"]} for s in [trip, *trip["then"]]],
                 "order": [[p["x"], p["y"]] for p in trip["route"]], "lz": trip["lz"]["name"]}
 
+    def usable(self):
+        """Landing zones you can fly to: yours, and those a teammate has."""
+        return [z for z in self.lz if z["state"] in ("open", "mate")] or self.lz
+
     def nearby(self, trip, options, pos=None, details={}, been=(), no=()):
         """Quests worth asking about: {task: 'own', 'mate' or 'free'} that are not on this
         trip but have a place close to the way still ahead, the smallest detour first."""
@@ -381,7 +390,7 @@ class Planner:
         if not used:
             return None
         for g in everything:
-            if not any(g is u for u in used) and beside(g) and not skipped(g) and not (g["kind"] == "hunt" and any(u["task"] == g["task"] for u in used)):
+            if not any(g is u for u in used) and beside(g) and not skipped(g) and g["kind"] != "hunt":
                 min(zip(groups, keep["stops"]), key=lambda c: dist(c[1], g))[0].append(g)
         return [s for s in map(stop, filter(None, groups)) if s["tasks"] or not active]
 
@@ -418,7 +427,7 @@ class Planner:
                 points.append(p := {"x": g["x"], "y": g["y"], "rough": not g.get("exact", True) and g["kind"] != "hunt", "tasks": []})
             if g["task"] not in p["tasks"]:
                 p["tasks"].append(g["task"])
-        usable = [z for z in self.lz if z["state"] == "open"] or self.lz
+        usable = self.usable()
         for p in points:
             p["been"] = f"{p['x']:.2f},{p['y']:.2f}" in been
         past, points = [p for p in points if p["been"]], [p for p in points if not p["been"]]
@@ -438,7 +447,11 @@ class Planner:
         if trip["walk"]:
             order = shortest(first or pos, points, exits)[0]
         if keep:
-            lz = next((z for z in usable if z["name"] == keep["lz"]), lz)
+            old = next((z for z in usable if z["name"] == keep["lz"]), lz)
+            begin = first or next((p for x, y in keep["order"] for p in points if hypot(p["x"] - x, p["y"] - y) < .8), order[0])
+            # A teammate has one much closer: that is worth changing for, unless you picked yours yourself.
+            close = min((z for z in usable if z["state"] == "mate"), key=lambda z: dist(z, begin), default=None)
+            lz = close if close and not keep.get("lz_mine") and dist(close, begin) + 3 < dist(old, begin) else old
             order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits, keep.get("mine"))
         here = pos if trip["walk"] else lz
         if first:
@@ -514,7 +527,7 @@ class Planner:
         s["region"] = self.g["tasks"][group[0]["task"]]["region"]
         if s["kind"] != "area" and self.g.get("regions"):       # name the trip after where it really is
             s["region"] = min(self.g["regions"], key=lambda r: dist(self.g["regions"][r], s))
-        usable = [z for z in self.lz if z["state"] == "open"] or self.lz
+        usable = self.usable()
         lz = min(usable, key=lambda p: dist(s, p))
         closer = min(self.lz, key=lambda p: dist(s, p))
         s["unlock"] = dict(closer, cells=round(dist(s, closer), 1)) \

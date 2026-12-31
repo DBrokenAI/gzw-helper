@@ -79,11 +79,12 @@ class Updates(threading.Thread):
     def look(self, now=None):
         """Once a day a glance, and everything once the game build changed or three days passed."""
         now = now or time.time()
-        if now - self.d.get("checked", 0) < DAY:
-            return False
         old = json.loads((self.data / "guide.json").read_text("utf8"))
+        stale = old.get("form", 1) < build_data.FORM                       # from before the quests' own marks were used
+        if now - self.d.get("checked", 0) < DAY and not stale:
+            return False
         changed = False
-        if self.build() != old.get("loot_build") or now - self.d.get("full", 0) > 3 * DAY:
+        if stale or self.build() != old.get("loot_build") or now - self.d.get("full", 0) > 3 * DAY:
             keep = self.data / "guide.old.json"
             shutil.copyfile(self.data / "guide.json", keep)
             new = self.refresh()

@@ -8,7 +8,7 @@ import cv2
 import pytest
 
 from gzwhelper import mapread, readers
-from gzwhelper.corrections import MOVED, NAMED, WRONG, correct
+from gzwhelper.corrections import ALSO, MOVED, NAMED, WRONG, correct
 from gzwhelper.ocr import Ocr
 from gzwhelper.state import State
 
@@ -28,8 +28,8 @@ def test_wrong_spots_are_gone_and_named_places_used():
         for part, x, y in places:
             assert any((s["x"], s["y"]) == (x, y) and part in s["text"] and not s["exact"] for s in G["tasks"][t]["spots"]), (t, part)
     assert correct(copy.deepcopy(G)) == G
-    changed = {t for t in G["tasks"] if {s["text"] for s in G["tasks"][t]["spots"]} != {s["text"] for s in RAW["tasks"][t]["spots"]}}
-    assert changed <= set(WRONG) | {m[0] for m in MOVED}            # no other task lost a goal
+    changed = {t for t in G["tasks"] if RAW["tasks"][t]["spots"] and {s["text"] for s in G["tasks"][t]["spots"]} != {s["text"] for s in RAW["tasks"][t]["spots"]}}
+    assert changed <= set(WRONG) | {m[0] for m in MOVED} | set(ALSO)            # no other task lost a goal
 
 
 def test_outpost_names():
@@ -60,3 +60,16 @@ def test_markers_stand_on_the_spot_at_every_zoom():
     assert len(seen) >= 8 and set(seen) <= set(REAL)
     for name, spots in seen.items():
         assert max(hypot(a[0] - b[0], a[1] - b[1]) for a in spots for b in spots) < .15, (name, spots)
+
+
+def test_vendors_and_cut_names_are_no_outposts(tmp_path):
+    vendors = {t["vendor"] for t in G["tasks"].values()}
+    assert all(not readers.is_outpost(v.upper(), KNOWN + sorted(vendors)) for v in vendors if " " not in v)
+    assert all(readers.is_outpost(n, KNOWN + sorted(vendors)) for n in REAL + ["Shepherd", "Gator", "Diamond", "Gladius", "Warden"])
+    s = State(tmp_path / "s.json")
+    for t in (1, 2):
+        s.see_outposts({"Chester": [188.8, 147.5, "enemy", 0], "Gladius": [185.9, 134.4, "yours", 0]}, t)
+    for t in (3, 4, 5):
+        s.see_outposts({"Winchester": [188.7, 147.4, "enemy", 0]}, t)
+    s.see_outposts({"Chester": [188.8, 147.5, "enemy", 0]}, 6)
+    assert set(s.d["outposts"]) == {"Winchester", "Gladius"} and not s.d["maybe"]

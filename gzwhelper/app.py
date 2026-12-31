@@ -30,7 +30,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.9"
+VERSION = "1.10"
 
 
 class Helper:
@@ -54,9 +54,14 @@ class Helper:
                     del posts[name]
                 elif "v" not in posts[name]:                # it also put them about 20 m too far north; the next look makes it exact
                     posts[name] |= {"v": 2, "y": round(posts[name]["y"] - .2, 2)}
+            self.state.one_name()
         self.updates = None
-        self.team = Team(self.state, self.guide, self.watcher.track.live, quests=self.open_quests)
+        self.team = Team(self.state, self.guide, self.watcher.track.live, quests=self.open_quests, zones=self.open_zones)
         self.watcher.squad, self.team.told = self.team.marks, self.told
+
+    def open_zones(self):
+        with self.state.lock:
+            return sorted(z["name"] for z in self.guide["lz"] if z["name"] in self.state.d["places"]["lz"])
 
     def open_quests(self):
         st = self.state
@@ -77,7 +82,7 @@ class Helper:
             pos, fixes, faction = st.d["position"], dict(st.d["fixes"]), st.d["faction"]
         have = st.stock()
         with st.lock:
-            self.planner.learn(st.d["places"])
+            self.planner.learn(st.d["places"], self.team.unlocked()[0])
             goals, outposts = dict(st.d["goals"]), {k: dict(v) for k, v in st.d["outposts"].items()}
             built = {k: v["next"] - 1 for k, v in st.d["stations"].items()}
             fights = [dict(f) for f in st.d["fights"]]
@@ -123,7 +128,7 @@ class Helper:
             "tasks": {t: dict(self.task(t, tasks.get(t, "theirs"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
             "keys": {k: g["keys"][k] for s in plan["stops"] for k in s["keys"]},
-            "undo": len(self.before), "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
+            "lz_team": self.team.unlocked(), "undo": len(self.before), "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
             "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")},
         }
 
@@ -231,9 +236,11 @@ class Helper:
                     else:
                         r["stops"].insert(s["i"], {k: s[k] for k in ("x", "y", "rough", "tasks")})
             elif do in ("lz", "out"):
-                if zones[d["name"]]["state"] != "open" and any(z["state"] == "open" for z in zones.values()):
+                if zones[d["name"]] not in self.planner.usable():
                     raise ValueError
                 r[do] = d["name"]
+                if do == "lz":
+                    r["lz_mine"] = True
             elif do == "add":
                 self.add(d["task"], r, mine, trip, left)
             else:
@@ -286,7 +293,7 @@ class Helper:
     def hold(self, stops):
         first = next((s for s in stops if not s["over"]), None)
         old = self.state.d.get("trip") or {}
-        yours = {k: old[k] for k in ("mine", "skip", "out") if first and first.get("held") and k in old}       # what you changed yourself stays
+        yours = {k: old[k] for k in ("mine", "skip", "out", "lz_mine") if first and first.get("held") and k in old}       # what you changed yourself stays
         self.state.d["trip"] = first and self.planner.hold(first) | yours | {"at": time.time()}
 
     def choose(self, i, region):
@@ -333,7 +340,7 @@ class Helper:
     def task(self, tid, status, at, extra):
         t = dict(self.guide["tasks"][tid], keys=self.planner.task_keys.get(tid, []), status=status, at=at, opens=self.planner.opens.get(tid, 0))
         if extra:
-            t["spots"] = t["spots"] or extra["spots"]
+            t["spots"], t["steps"] = extra["spots"] or t["spots"], extra["steps"]       # steps: the ones without a place
             t["hunts"] = [] if t["spots"] else self.planner.hunts(tid, extra)
             t["ways"] = {i["slug"]: {"loose": i["loose"], "enemies": i["enemies"]} for i in extra["items"]}
         c = self.planner.centre.get(t["region"])
@@ -385,16 +392,19 @@ class Handle:
 CLOSE = {}
 
 
-def close_up(x, y, align, wide=False):
-    """A sharp piece of the real map around a spot, with the spot ringed."""
+def close_up(x, y, align, wide=False, area=0):
+    """A sharp piece of the real map around a spot, with the spot ringed.
+    area: cells around it that the game marks, when the exact spot is not known."""
     import cv2
-    key = (x, y, wide)
+    key = (x, y, wide, area)
     if key not in CLOSE:
         if len(CLOSE) > 200:
             CLOSE.clear()
         a = align["affine"]
         px, py = (a[r][0] * x + a[r][1] * y + a[r][2] for r in (0, 1))
-        w, h = (440, 260) if wide else (220, 120)       # about 850 or 430 m across
+        ring = area * hypot(a[0][0], a[1][0])                                   # in map pixels
+        h = max(120, min(int(ring * 2.5), 540))
+        w, h = (440, 260) if wide else (h * 11 // 6, h)       # about 850 or 430 m across
         x0, y0 = int(min(max(px - w / 2, 0), 8192 - w)), int(min(max(py - h / 2, 0), 4096 - h))
         c, r = x0 // 1024, y0 // 1024
         def tile(i, j):
@@ -402,11 +412,12 @@ def close_up(x, y, align, wide=False):
             return cv2.imread(str(f))
         big = cv2.vconcat([cv2.hconcat([tile(c, r + j), tile(c + 1, r + j)]) for j in (0, 1)])
         img = big[y0 - r * 1024:, x0 - c * 1024:][:h, :w]
-        img = cv2.resize(img, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-        at = (int((px - x0) * 3), int((py - y0) * 3))
+        k = 3 if wide else 360 / h
+        img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC if k >= 1 else cv2.INTER_AREA)
+        at, ring = (int((px - x0) * k), int((py - y0) * k)), max(34, round(ring * k))
         if not wide:
-            cv2.circle(img, at, 34, (20, 24, 18), 7, cv2.LINE_AA)
-            cv2.circle(img, at, 34, (46, 171, 255), 3, cv2.LINE_AA)
+            cv2.circle(img, at, ring, (20, 24, 18), 7, cv2.LINE_AA)
+            cv2.circle(img, at, ring, (46, 171, 255), 3, cv2.LINE_AA)
         CLOSE[key] = cv2.imencode(".jpg", img, [1, 85])[1].tobytes()
     return CLOSE[key]
 
@@ -462,9 +473,9 @@ def handler(helper, port=PORT):
                 return self.send(json.dumps({"me": helper.watcher.track.live(), "look": helper.looking(), "team": helper.team.view()}).encode(), "application/json")
             if self.path == "/layers":
                 return self.send(json.dumps(helper.layers()).encode(), "application/json")
-            m = re.fullmatch(r"/(close|wide)/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)", self.path)
+            m = re.fullmatch(r"/(close|wide)/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)(?:_(\d(?:\.\d{1,2})?))?", self.path)
             if m:
-                return self.send(close_up(float(m[2]), float(m[3]), helper.align, m[1] == "wide"), "image/jpeg", cache="max-age=86400")
+                return self.send(close_up(float(m[2]), float(m[3]), helper.align, m[1] == "wide", float(m[4] or 0)), "image/jpeg", cache="max-age=86400")
             m = re.fullmatch(r"/photo/([\w-]+\.(?:png|webp|jpg))", self.path)
             if m and (f := ROOT / "data" / "photos" / m[1]).is_file():
                 kind = {"png": "png", "webp": "webp", "jpg": "jpeg"}[f.suffix[1:]]

@@ -34,8 +34,18 @@ MOVED = [("like-a-boss-burans-ak-74n", "encryption hard drive", 143.19, 129.49,
           "Locate the encryption hard drive in the communications room of the Fort Narith HQ (moved there in patch 0.5.2.0, no hacking tool needed)")]
 
 
+# worth a look besides the place the game marks: walkthroughs found it here
+ALSO = {"duty-to-the-country": [{"x": 142.46, "y": 121.91, "exact": True, "text": "Not at FN-3? Walkthroughs found the body here, in YBL-1"}]}
+
+
 def correct(guide):
     """Changes the guide in place. Doing it twice changes nothing."""
+    for tid, t in guide["tasks"].items():
+        spots = t.get("spots") or []
+        # The game draws the area of a step, so an exact point far outside it belongs to something else.
+        area = lambda s: [a for a in spots if not a["exact"] and a["text"] == s["text"]]
+        t["spots"] = [s for s in spots if not s["exact"] or not area(s) or min(hypot(a["x"] - s["x"], a["y"] - s["y"]) for a in area(s)) <= 2.6]
+        t["spots"] += [dict(p) for p in ALSO.get(tid, ()) if p not in t["spots"]]
     for tid, t in guide["tasks"].items():
         spots = t.get("spots") or []
         bad = WRONG.get(tid, [])
@@ -47,7 +57,10 @@ def correct(guide):
                 keep.append({"x": x, "y": y, "exact": False, "text": text})
         # An exact spot and the middle of its area are one place, not two stops.
         t["spots"] = [s for s in keep if s["exact"] or not any(
-            q["exact"] and q["text"] == s["text"] and hypot(q["x"] - s["x"], q["y"] - s["y"]) < 1.5 for q in keep)]
+            q["exact"] and q["text"] == s["text"] and hypot(q["x"] - s["x"], q["y"] - s["y"]) < 2.6 for q in keep)]
+        # No step has a place: the quest's own mark on the in-game map, unless it is loot found anywhere.
+        if not t["spots"] and t.get("mark") and all(h["slug"].startswith(("is-quest", "is-intel")) for h in t.get("hand") or ()):
+            t["spots"] = [dict(t["mark"], exact=False, text=(t.get("goals") or [t.get("summary") or t["name"]])[0])]
     for tid, part, x, y, text in MOVED:
         for s in guide["tasks"].get(tid, {}).get("spots") or []:
             if part in s["text"] and "communications room" not in s["text"]:       # the source knows by itself now

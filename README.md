@@ -25,10 +25,11 @@ To run from source instead: install Python 3.12, then `setup.cmd`.
 - **One trip for all of you:** in the Team tab, a trip that covers quests from each of you, marked by whose they are. Share route sends exactly those stops
 - **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
 - **Your squad on the in-game map:** the green squares are never taken for you, and with a teammate in your squad they give their exact place, on your screen and on theirs
+- **One landing zone is enough:** teammates' unlocked landing zones count for your trips too, and it says who orders the helicopter
 - **Your route, your way:** every trip is listed at the top of the main screen and drawn on the map. Change route moves, skips or adds stops and picks the landing zones; clicking a stop, quest or landing zone on the map does the same. Your order stays until you change it, and Undo takes a change back
 - **Asks about quests close by:** when a quest of yours, of a teammate, or one you could accept lies close to the way ahead (`planner.nearby`), it asks if you want to add it. Nothing joins your trip until you say yes
 
-Positions, the names of your open quests and shared routes go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
+Positions, the names of your open quests and unlocked landing zones and shared routes go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
 
 ## A shared screen from Discord
 
@@ -43,6 +44,7 @@ A few times a day the helper asks GitHub whether a new version is out and, once 
 - Start: the "Gray Zone helper" desktop shortcut (or `.venv\Scripts\pythonw.exe -m gzwhelper.app`)
 - After a game patch: `.venv\Scripts\python.exe -m gzwhelper.build_data` refreshes the task and loot data
 - Quest details: fetched once from Zone Intel for the quests you are on, then kept in `data/quests`
+- Quest places: every step in order with its own place (`quests.steps`). The area the game itself draws decides; an exact point only counts inside it. Quests without places use their own mark on the in-game map. Loot a vendor asks for that lies anywhere shows as "maybe here" and never pulls a trip. Checked against marks read from the in-game map (`tests/test_steps.py`)
 - PvP: `gzwhelper/pvp.py` holds player reports; red circles read from your own map are remembered in `data/state.json`
 - Trips: made of quests you accepted; ones you could still accept count only where you pass anyway, or as trips of their own after yours; up to two more stops nearby, scored on quests, hideout parts, loot, distance and PvP risk (`planner.py`)
 - Main screen ("Now"): the next steps, then one line each for quests, what to bring, loot, parts, danger, landing zones, team and other trips; each opens in place (`fold` in `ui.html`)

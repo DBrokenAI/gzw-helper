@@ -148,16 +148,28 @@ class State:
             for i, (n, _) in s["parts"].items():
                 self.d["counts"][i] = [n, now]
 
+    def one_name(self):
+        """"Aquil" and "Chester" are Aquila and Winchester with a piece cut off: the longest name at a place stays."""
+        for d in (self.d["outposts"], self.d["maybe"]):
+            for n in [n for n in d if self._cut(n, d[n]["x"], d[n]["y"])]:
+                del d[n]
+
+    def _cut(self, name, x, y):
+        return any(len(k) > len(name) and name.lower() in k.lower() and abs(o["x"] - x) <= 1 and abs(o["y"] - y) <= 1 for k, o in self.d["outposts"].items())
+
     def see_outposts(self, found, now=None):
         now = now or time.time()
         with self.lock:
             for name, (x, y, owner, left) in found.items():
+                if self._cut(name, x, y):
+                    continue
                 old = self.d["outposts"].get(name) or self.d["maybe"].get(name)
                 if not old or abs(old["x"] - x) > 1 or abs(old["y"] - y) > 1:       # new names count once read twice in the same place
                     self.d["maybe"][name] = {"x": x, "y": y, "at": now}
                     continue
                 self.d["maybe"].pop(name, None)
                 self.d["outposts"][name] = {"v": 2, "x": x, "y": y, "owner": owner, "at": now, "until": now + left if left else None}
+                self.one_name()
 
     def see_fights(self, zones, now=None, keep=600):
         """Red circles on your map. One fight stays one entry while it lasts."""

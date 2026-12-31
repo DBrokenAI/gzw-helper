@@ -4,7 +4,7 @@ Both computers call out to free public message relays, so no router needs
 changing. The invite code holds a random secret. It makes the key every message
 is locked with and the name of the channel, so a relay only ever passes on
 scrambled bytes. Nothing is sent unless you start or join a team, and then only
-your place on the map, the names of your open quests and the routes you share."""
+your place on the map, the names of your open quests and unlocked landing zones, and the routes you share."""
 import base64
 import hashlib
 import json
@@ -65,8 +65,8 @@ def number(v, low, high):
 
 
 class Team:
-    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}):
-        self.quests, self.told = quests, lambda x, y: None
+    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: []):
+        self.quests, self.zones, self.told = quests, zones, lambda x, y: None
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
         self.secret, self.path, self.v = None, [], (0, 0)
@@ -148,9 +148,10 @@ class Team:
                     self.tell({"r": None})
                 # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
                 q, here = self.quests(), {i for i, m in list(self.mates.items()) if m["at"]}
-                if here and (q, here) != told or time.time() - told_at > 30:
-                    told, told_at = (q, here), time.time()
-                    self.tell({"r": None, "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
+                lz = self.zones()
+                if here and (q, lz, here) != told or time.time() - told_at > 30:
+                    told, told_at = (q, lz, here), time.time()
+                    self.tell({"r": None, "z": lz, "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
@@ -255,6 +256,10 @@ class Team:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
+                if d.get("z") is not None:              # the landing zones they have unlocked
+                    self.mates[who]["z"] = [z for z in d["z"][:120] if z in {l["name"] for l in self.guide["lz"]}]
+                elif old and "z" in old:
+                    self.mates[who]["z"] = old["z"]
                 s = d.get("s")
                 hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
                 r = d.get("r")
@@ -283,6 +288,12 @@ class Team:
                     for t, s in (m.get("q") or {}).items():
                         out[t] = "active" if "active" in (s, out.get(t)) else s
         return out
+
+    def unlocked(self):
+        """{landing zone: how many teammates have it}, and how many teammates told theirs."""
+        with self.lock:
+            lists = [m["z"] for m in self.mates.values() if time.time() - m["at"] < GONE and m.get("z") is not None]
+        return {z: sum(z in l for l in lists) for z in sorted({z for l in lists for z in l})}, len(lists)
 
     def view(self):
         with self.lock:

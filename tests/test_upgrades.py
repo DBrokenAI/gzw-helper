@@ -10,7 +10,7 @@ import pytest
 from gzwhelper import app, updates
 from gzwhelper.corrections import correct
 from gzwhelper.planner import Planner
-from gzwhelper.quests import Details
+from gzwhelper.quests import FORM, Details
 from gzwhelper.state import State
 from gzwhelper.team import Team
 from tests.test_team import Air, spot
@@ -36,7 +36,7 @@ class Fake:
 def home(tmp_path):
     (tmp_path / "data").mkdir()
     f = tmp_path / "data" / "guide.json"
-    f.write_text(json.dumps({"built": "a", "loot_build": "one", "tasks": {}}))
+    f.write_text(json.dumps({"built": "a", "form": 2, "loot_build": "one", "tasks": {}}))
     return f
 
 
@@ -54,7 +54,7 @@ def checker(tmp_path, handle, build, new, monkeypatch):
 def test_new_data_is_taken_into_use_once_a_day(tmp_path, monkeypatch):
     home(tmp_path)
     h = Fake()
-    u, calls = checker(tmp_path, h, "two", {"built": "b", "loot_build": "two", "tasks": {"x": 1}}, monkeypatch)
+    u, calls = checker(tmp_path, h, "two", {"form": 2, "built": "b", "loot_build": "two", "tasks": {"x": 1}}, monkeypatch)
     now = time.time()
     assert u.look(now) and h.n == 1
     assert not u.look(now + 3600) and len(calls) == 1               # not again the same day
@@ -83,13 +83,17 @@ def test_starting_over_keeps_your_place(tmp_path):
 
 def test_quest_details_are_fetched_again_after_a_patch(tmp_path):
     tid = next(t for t, v in G["tasks"].items() if v["zi"])
-    (tmp_path / f"{tid}.json").write_text(json.dumps({"spots": [], "items": [], "caps": [], "build": "old"}))
+    (tmp_path / f"{tid}.json").write_text(json.dumps({"v": FORM, "spots": [], "steps": [], "items": [], "caps": [], "build": "old"}))
     d = Details(G, tmp_path, get=lambda p: {})
     d.want([tid])
     assert d.wanted == [tid] and d.load(tid)["build"] == "old"      # the old ones still show meanwhile
     d.fetch(tid)
     d.want([tid])
     assert d.wanted == []
+    (tmp_path / f"{tid}.json").write_text(json.dumps({"spots": [{"x": 1, "y": 1}], "items": [], "caps": [], "build": d.build}))
+    d = Details(G, tmp_path, get=lambda p: {})
+    d.want([tid])
+    assert d.wanted == [tid] and d.load(tid) is None         # from a version with wrong places: not shown at all
 
 
 def test_what_failed_and_what_stayed(tmp_path):
@@ -165,3 +169,12 @@ def test_quests_travel_only_inside_the_team(tmp_path):
     assert len(air.raw[n]) < 8000 and len(b.wants()) == 120         # the longest list still fits
     a.leave(), b.leave()
     assert not b.wants()
+
+
+def test_data_from_before_the_marks_is_built_again_at_once(tmp_path, monkeypatch):
+    f = home(tmp_path)
+    f.write_text(json.dumps({"built": "a", "loot_build": "one", "tasks": {}}))
+    u, calls = checker(tmp_path, Fake(), "one", {"form": 2, "built": "b", "loot_build": "one", "tasks": {"x": 1}}, monkeypatch)
+    u.d["checked"] = u.d["full"] = time.time()
+    assert u.look() and len(calls) == 1
+    assert not u.look() and len(calls) == 1

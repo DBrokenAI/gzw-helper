@@ -30,7 +30,7 @@ class Watcher(threading.Thread):
         self.regions = {t["region"] for t in guide["tasks"].values()}
         self.stations = {l["name"].lower(): (d["id"], l["level"]) for d in guide["hideout"]["stations"] for l in d["levels"]}
         self.parts = {v["name"].lower(): k for k, v in guide["items"].items() if v["cat"] in ("hideout", "tools")}
-        self.not_outposts = [z["name"] for z in guide["lz"]] + list(self.regions)
+        self.not_outposts = [z["name"] for z in guide["lz"]] + list(self.regions) + sorted({t["vendor"] for t in guide["tasks"].values()})
         self.squad = lambda marks, now: None            # who wants to know where your squad is
         self.stop_flag = threading.Event()
         self.ocr = self.compass = None
