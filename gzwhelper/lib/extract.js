@@ -1,7 +1,6 @@
-// Reads literal data out of a script WITHOUT running it.
-const fs=require('fs'),acorn=require('acorn');
-const [,,src,out]=process.argv;
-const ast=acorn.parse(fs.readFileSync(src,'utf8'),{ecmaVersion:'latest',sourceType:'module'});
+// Reads literal data out of a script WITHOUT running it. Needs acorn.js loaded first.
+function extract(src){
+const ast=acorn.parse(src,{ecmaVersion:'latest',sourceType:'module'});
 const env=new Map(),BAD=Symbol('bad');
 function ev(n){ if(!n) return null;
  switch(n.type){
@@ -16,5 +15,5 @@ function ev(n){ if(!n) return null;
 const res={};
 for(const s of ast.body){ const d=s.type==='VariableDeclaration'?s:(s.type==='ExportNamedDeclaration'&&s.declaration?.type==='VariableDeclaration'?s.declaration:null); if(!d)continue;
  for(const v of d.declarations){ if(v.id.type!=='Identifier'||!v.init)continue; const x=ev(v.init); if(x===BAD)continue; env.set(v.id.name,x); const size=v.end-v.start; if(x&&typeof x==='object'&&size>1500)res[v.id.name]=x; }}
-fs.writeFileSync(out,JSON.stringify(res));
-for(const [k,x] of Object.entries(res).sort((a,b)=>JSON.stringify(b[1]).length-JSON.stringify(a[1]).length).slice(0,45)){const a=Array.isArray(x);const f=a?x[0]:x;console.log(k,(JSON.stringify(x).length/1e3|0)+'k',a?'['+x.length+']':'{}',f&&typeof f==='object'?Object.keys(f).slice(0,28).join(','):String(f).slice(0,60));}
+return JSON.stringify(res);
+}

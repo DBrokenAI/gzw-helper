@@ -5,14 +5,17 @@ It only looks at the picture on screen. It never reads the game's memory or file
 
 ## On another computer
 
-Windows 10 or 11, with the game set to English and a 16:9 screen.
+Windows 10 or 11, with the game set to English and a 16:9 screen. Nothing else to install.
 
-1. Install Git, Python 3.12 and Node.js: `winget install Git.Git Python.Python.3.12 OpenJS.NodeJS.LTS`, then open a new window
-2. `git clone <this repository's address>` and sign in to GitHub when asked
-3. Double-click `setup.cmd` in the folder. It downloads the map, quests, loot and prices by itself and puts a shortcut on the desktop
+1. Download `Gray-Zone-helper.exe` from this repository's Releases page and open it
+2. Windows may warn that it does not know the app: More info, then Run anyway
+3. The first start gets the map and quest data by itself, which takes about a minute
 
-It starts empty and learns that player's progress from their own screen. To take progress along, copy `data/state.json` over.
-For updates: `git pull`, then `setup.cmd` again.
+It starts empty and learns that player's progress from their own screen. Its data is in `%LOCALAPPDATA%\GrayZoneHelper\data`; to take progress along, copy `state.json` there while the helper is closed.
+For a new version, replace the .exe. Progress stays.
+
+To build the .exe: `.venv\Scripts\python.exe -m pip install pyinstaller==6.22.3`, then `.venv\Scripts\python.exe -m PyInstaller tools/helper.spec --noconfirm`.
+To run from source instead: install Python 3.12, then `setup.cmd`.
 
 ## How it works
 
@@ -28,7 +31,7 @@ For updates: `git pull`, then `setup.cmd` again.
 - Outposts before big trips: `planner._back` suggests taking one when a respawn there saves more walking than it costs, never halfway through a trip, never one that was just captured
 - Flying out: every trip ends at a landing zone (`out`), which counts in the stop order and is not beside a known enemy outpost if there is another; after the last stop the way out stays first (`leave`) until you are gone
 - Loot log: `loot.py` reads the "Take / Loot" prompt and the looting screen, notes what was found where in `data/state.json` (`finds`) and ranks your own spots; a container whose place is known also steadies the dot
-- Keep or sell: shown on the page while you look at an item. Prices come from gzwitems.com, `tools/get_prices.py` refreshes them after a patch
+- Keep or sell: shown on the page while you look at an item. Prices come from gzwitems.com, `python -m gzwhelper.prices` refreshes them after a patch
 - 3D is put aside: `SHOW_3D = True` in `app.py` brings back the Scan button and the 3D boxes
 - Scan: `scan.py` records a walk in colour to `data/scans` (3 GB at most, only while switched on) so a place can be rebuilt in 3D; `towns.py` and `town.js` show the 3D view once a place is marked `ready` in `data/sites.json`
 - 3D buildings: `tools/sfm/Scripts/python.exe tools/build_place.py data/scans/<scan> --id <id> --name "<name>"` turns one walk into a building in `data/places`; it then shows as a blue 3D box on the map. It uses [pycolmap](https://github.com/colmap/colmap) (where you stood), [Brush](https://github.com/ArthurBrussee/brush) v0.3.0 (photos to 3D, runs on AMD cards, `tools/brush`) and [GaussianSplats3D](https://github.com/mkkellogg/GaussianSplats3D) (the viewer, `gzwhelper/lib/splats.js`). Open the in-game map once or twice during a walk so the building can be placed; otherwise give `--pin`

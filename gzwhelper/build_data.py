@@ -8,12 +8,12 @@ Without --raw it downloads the current version first (eleven reads in all, plus 
 import argparse
 import json
 import re
-import subprocess
-import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from . import prices
+from .paths import CODE, HOME as ROOT
+
 BASE = "https://gzwarfare.com"
 UA = {"User-Agent": "Mozilla/5.0 (compatible; generic-client)"}
 ZONE = "https://zoneintel.gg/api/v1"
@@ -269,12 +269,12 @@ def download():
         raise RuntimeError("the guide's page layout changed; keeping the old data")
     js = requests.get(BASE + app.group(), headers=UA, timeout=60)
     js.raise_for_status()
-    tmp = Path(tempfile.mkdtemp(prefix="gzw-guide-"))
-    (tmp / "app.js").write_bytes(js.content)
-    # extract.js only parses the file for plain data; it never runs it.
-    subprocess.run(["node", "--max-old-space-size=4000", str(ROOT / "tools" / "extract.js"),
-                    str(tmp / "app.js"), str(tmp / "raw.json")], check=True, capture_output=True, timeout=120)
-    return tmp / "raw.json"
+    # Our own reader goes through the file as text for plain data; the site's code never runs.
+    from py_mini_racer import MiniRacer
+    lib, js_engine = CODE / "gzwhelper" / "lib", MiniRacer()
+    js_engine.eval("var module={exports:{}},exports=module.exports;" + (lib / "acorn.js").read_text("utf8") + ";var acorn=module.exports;0")
+    js_engine.eval((lib / "extract.js").read_text("utf8") + ";0")
+    return json.loads(js_engine.call("extract", js.content.decode("utf8")))
 
 
 def table(raw, *keys):
@@ -308,7 +308,7 @@ def prepare():
     measured from the game (compass ring, map alignment)."""
     import cv2
     import requests
-    folder, seed = ROOT / "data" / "map", ROOT / "gzwhelper" / "seed"
+    folder, seed = ROOT / "data" / "map", CODE / "gzwhelper" / "seed"
     folder.mkdir(parents=True, exist_ok=True)
     for name, dest in (("compass.npy", ROOT / "data"), ("align.json", folder)):
         if not (dest / name).exists():
@@ -436,22 +436,49 @@ def build(raw, z):
     }
 
 
+def ready():
+    """Everything the helper cannot start without."""
+    d = ROOT / "data"
+    return all((d / f).exists() for f in ("guide.json", "compass.npy", "map/align.json", "map/ui.jpg", "map/t7_3.jpg"))
+
+
+def refresh(raw=None, saved=None, say=lambda text: None):
+    say("Getting quests, keys and landing zones")
+    raw = json.loads(Path(raw).read_text("utf8")) if raw else download()
+    say("Getting loot spots and hideout parts")
+    g = build(raw, layers(saved))
+    if len(g["tasks"]) < 300 or len(g["lz"]) < 40 or len(g["top_loot"]) < 100 or len(g["doors"]) < 50:
+        raise RuntimeError("that looks incomplete; keeping the old data")
+    say("Getting the map")
+    prepare()
+    if not (ROOT / "data" / "map" / "t7_3.jpg").exists():
+        cut_tiles()
+    say("Getting prices")
+    try:
+        prices.fetch()
+    except Exception as e:                  # the helper works without them
+        print("prices:", e)
+    out = ROOT / "data" / "guide.json"
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(json.dumps(g, ensure_ascii=False), "utf8")
+    tmp.replace(out)
+    return g
+
+
+def pictures(g):
+    """The slow part, so it may run while the helper is already open. Picks up where it stopped."""
+    done = ROOT / "data" / "pictures.done"
+    print("new item pictures:", fetch_icons(g), "photos:", fetch_pictures(g))
+    done.write_text(time.strftime("%Y-%m-%d"), "utf8")
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--raw")
     a.add_argument("--layers", help="folder with already saved map layers")
     args = a.parse_args()
-    g = build(json.loads(Path(args.raw or download()).read_text("utf8")), layers(args.layers))
-    if len(g["tasks"]) < 300 or len(g["lz"]) < 40 or len(g["top_loot"]) < 100 or len(g["doors"]) < 50:
-        raise SystemExit("that looks incomplete; keeping the old data")
-    prepare()
-    out = ROOT / "data" / "guide.json"
-    tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(g, ensure_ascii=False), "utf8")
-    tmp.replace(out)
-    if not (ROOT / "data" / "map" / "t0_0.jpg").exists():
-        cut_tiles()
-    print("new item pictures:", fetch_icons(g), "photos:", fetch_pictures(g))
+    g = refresh(args.raw, args.layers, print)
+    pictures(g)
     print({k: len(v) if hasattr(v, "__len__") and not isinstance(v, str) else v for k, v in g.items()})
 
 

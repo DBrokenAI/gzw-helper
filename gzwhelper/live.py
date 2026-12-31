@@ -6,9 +6,10 @@ step <n> <waiting|running|passed|failed> [note]` or `... say <text>`.
 import json
 import sys
 import time
-from pathlib import Path
 
-HOME = Path(__file__).resolve().parent.parent / "data" / "live"
+from . import paths
+
+HOME = paths.HOME / "data" / "live"
 
 
 def read():

@@ -8,9 +8,6 @@ function Invoke-Step($text, $block) {
     & $block
     if ($LASTEXITCODE) { Stop-Setup "That step failed. Run setup again, and if it keeps failing send the lines above." }
 }
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    Stop-Setup "Node.js is missing. Run this, close the window, then run setup again:`n  winget install OpenJS.NodeJS.LTS"
-}
 # Python 3.12, wherever it was installed.
 $ErrorActionPreference = 'Continue'
 $base = $null
@@ -24,10 +21,9 @@ if (-not $base) { Stop-Setup "Python 3.12 is missing. Run this, close the window
 
 $ErrorActionPreference = 'Continue'      # programs print notes that are not errors
 $python = '.venv\Scripts\python.exe'
-if (-not (Test-Path $python)) { Invoke-Step '1 of 4: making its own Python' { & $base -m venv .venv } }
-Invoke-Step '2 of 4: getting the parts it needs' { & $python -m pip install --quiet --disable-pip-version-check -r requirements.txt }
-Invoke-Step '3 of 4: small reader for the guide' { Push-Location tools; npm.cmd install --silent --no-package-lock --no-audit --no-fund; Pop-Location }
-Invoke-Step '4 of 4: map, quests, loot and prices (a few minutes the first time)' { & $python -m gzwhelper.build_data | Out-Null; if (-not $LASTEXITCODE) { & $python tools\get_prices.py } }
+if (-not (Test-Path $python)) { Invoke-Step '1 of 3: making its own Python' { & $base -m venv .venv } }
+Invoke-Step '2 of 3: getting the parts it needs' { & $python -m pip install --quiet --disable-pip-version-check -r requirements.txt }
+Invoke-Step '3 of 3: map, quests, loot and prices (a few minutes the first time)' { & $python -m gzwhelper.build_data | Out-Null }
 if (-not $NoShortcut) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Gray Zone helper.lnk'))
     $link.TargetPath = Join-Path $PSScriptRoot '.venv\Scripts\pythonw.exe'

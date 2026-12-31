@@ -10,9 +10,10 @@ from math import hypot
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import live
+from . import build_data, live
 from .loot import Advice
 from .match import ItemMatcher, TaskMatcher
+from .paths import CODE, FROZEN, HOME as ROOT
 from .planner import Planner
 from .pvp import REPORTED
 from .quests import Details
@@ -20,7 +21,6 @@ from .state import State
 from .towns import Towns
 from .watcher import Watcher
 
-ROOT = Path(__file__).resolve().parent.parent
 PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
@@ -150,7 +150,7 @@ def close_up(x, y, align, wide=False):
 
 
 def handler(helper, port=PORT):
-    ui = Path(__file__).with_name("ui.html").read_bytes()
+    ui = (CODE / "gzwhelper" / "ui.html").read_bytes()
     picture = (ROOT / "data" / "map" / "ui.jpg").read_bytes()
     ours = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -170,7 +170,7 @@ def handler(helper, port=PORT):
             if self.headers.get("Host") not in ours:
                 return self.send(b"", "text/plain", 403)
             if self.path in ("/app.png", "/favicon.ico"):
-                return self.send((ROOT / "gzwhelper" / "app.png").read_bytes(), "image/png", cache="max-age=86400")
+                return self.send((CODE / "gzwhelper" / "app.png").read_bytes(), "image/png", cache="max-age=86400")
             if self.path == "/favicon.ico":
                 return self.send(b"", "image/x-icon", 204)
             if self.path == "/":
@@ -181,7 +181,7 @@ def handler(helper, port=PORT):
                 return self.send(json.dumps(helper.view()).encode(), "application/json")
             m = re.fullmatch(r"/lib/(three|orbit|splats|icons)\.js|/(town)\.js", self.path)
             if m:
-                return self.send((ROOT / "gzwhelper" / ("town.js" if m[2] else f"lib/{m[1]}.js")).read_bytes(), "text/javascript; charset=utf-8", cache="max-age=86400" if m[1] else "no-store")
+                return self.send((CODE / "gzwhelper" / ("town.js" if m[2] else f"lib/{m[1]}.js")).read_bytes(), "text/javascript; charset=utf-8", cache="max-age=86400" if m[1] else "no-store")
             m = re.fullmatch(r"/place/([a-z0-9-]+)\.ply", self.path)
             if m and (f := ROOT / "data" / "places" / f"{m[1]}.ply").is_file():
                 return self.send(f.read_bytes(), "application/octet-stream")
@@ -191,7 +191,7 @@ def handler(helper, port=PORT):
                     return self.send(helper.towns.picture(int(m[1]), helper.align, ROOT / "data" / "map"), "image/jpeg")
                 return self.send(json.dumps(helper.towns.place(int(m[1]))).encode(), "application/json")
             if self.path == "/live":
-                return self.send((ROOT / "gzwhelper" / "live.html").read_bytes(), "text/html; charset=utf-8")
+                return self.send((CODE / "gzwhelper" / "live.html").read_bytes(), "text/html; charset=utf-8")
             if self.path == "/live/status":
                 return self.send(json.dumps(live.read()).encode(), "application/json")
             if self.path.split("?")[0] == "/live/now.jpg" and (live.HOME / "now.jpg").is_file():
@@ -245,25 +245,95 @@ def second_screen(webview):
     return next((s for s in screens if (s.x, s.y) != (0, 0)), screens[0])
 
 
+WELCOME = """<!doctype html><meta charset="utf8"><style>body{margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:10px;
+background:#12160f;color:#eef0e8;font:16px "Segoe UI",sans-serif;text-align:center}h1{margin:0;font:600 34px Bahnschrift,"Segoe UI"}p{margin:0;color:#b9c0b0;max-width:52ch}
+#now{color:#ffab2e;font-weight:600;min-height:1.5em;margin-top:14px}#now.bad{color:#ff8468}</style><h1>Gray Zone helper</h1><p id="what">Starting</p><p id="now"></p>"""
+
+
+def check():
+    """Proves the parts that only show up while playing."""
+    out = []
+    def reads():
+        import cv2
+        import numpy as np
+        from .ocr import Ocr
+        img = np.zeros((90, 420, 3), np.uint8)
+        cv2.putText(img, "Diamond Ring", (15, 58), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (255, 255, 255), 3)
+        got = " ".join(t for t, _, _ in Ocr()(img))
+        assert got.replace(" ", "") == "DiamondRing", got
+        return got
+    def capture():
+        import windows_capture
+        from . import capture
+        return f"{windows_capture.WindowsCapture.__name__} and {capture.GameCapture.__name__} load"
+    def guide():
+        from py_mini_racer import MiniRacer
+        return MiniRacer().eval("6*7")
+    for name, test in (("text reading", reads), ("screen capture", capture), ("guide reader", guide)):
+        try:
+            out.append(f"{name}: ok, {test()}")
+        except Exception as e:
+            out.append(f"{name}: FAILED, {type(e).__name__}: {e}")
+    (ROOT / "data").mkdir(parents=True, exist_ok=True)
+    (ROOT / "data" / "check.txt").write_text("\n".join(out), "utf8")
+
+
+def busy(port):
+    import socket
+    with socket.socket() as s:
+        s.settimeout(.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def open_up(args):
+    """The helper itself: its page, its watcher and the pictures still missing."""
+    helper = Helper(state_path=args.state)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(helper, args.port))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    helper.details.start()
+    if not args.no_watch:
+        helper.watcher.start()
+    if not (ROOT / "data" / "pictures.done").exists():
+        def rest():
+            try:
+                build_data.pictures(helper.guide)
+            except Exception as e:          # the next start tries again
+                print("pictures:", e)
+        threading.Thread(target=rest, daemon=True).start()
+    return helper
+
+
+def first_start(window, args, opened):
+    """Runs beside the window: gets the data if it is not there yet, then shows the helper."""
+    def put(where, text, bad=False):
+        window.evaluate_js(f"document.getElementById({where!r}).textContent={json.dumps(text)};document.getElementById('now').className={'bad' if bad else ''!r}")
+    try:
+        if not build_data.ready():
+            put("what", "First start: getting the map and quest data. This takes about a minute and only happens once.")
+            build_data.refresh(say=lambda t: put("now", t))
+        opened.append(open_up(args))
+        window.load_url(f"http://127.0.0.1:{args.port}/")
+    except Exception as e:
+        put("what", "That did not work. Check your internet connection, then close this window and open the helper again.")
+        put("now", f"{type(e).__name__}: {e}"[:300], True)
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--no-window", action="store_true", help="page only, no window")
     a.add_argument("--port", type=int, default=PORT)
     a.add_argument("--state", type=Path, help="use another progress file (for testing)")
     a.add_argument("--no-watch", action="store_true", help="do not look at the game (for checking the page)")
+    a.add_argument("--check", action="store_true", help="try the text reading and screen capture, write the result to data/check.txt")
     args = a.parse_args()
+    if args.check:
+        return check()
     # Below-normal priority: the game always goes first.
     ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(ctypes.windll.kernel32.GetCurrentProcess()), 0x4000)
-    helper = Helper(state_path=args.state)
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(helper, args.port))
-    except OSError:
-        raise SystemExit("The helper is already running.")
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    helper.details.start()
-    if not args.no_watch:
-        helper.watcher.start()
     if args.no_window:
+        if not build_data.ready():
+            build_data.refresh(say=print)
+        helper = open_up(args)
         try:
             while True:
                 time.sleep(1)
@@ -272,9 +342,16 @@ def main():
     else:
         import webview
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GrayZoneHelper")      # its own taskbar button, not Python's
-        webview.create_window("Gray Zone helper", f"http://127.0.0.1:{args.port}/", screen=second_screen(webview),
-                              width=1500, height=950, background_color="#12160f")
-        webview.start(icon=str(ROOT / "gzwhelper" / "app.ico"))
+        if busy(args.port):
+            if FROZEN:
+                ctypes.windll.user32.MessageBoxW(None, "The Gray Zone helper is already open.", "Gray Zone helper", 0x40)
+            raise SystemExit("The helper is already running.")
+        opened = []
+        window = webview.create_window("Gray Zone helper", html=WELCOME, screen=second_screen(webview), width=1500, height=950, background_color="#12160f")
+        webview.start(first_start, (window, args, opened), icon=str(CODE / "gzwhelper" / "app.ico"))
+        if not opened:
+            return
+        helper = opened[0]
     helper.watcher.stop_flag.set()
     if not args.no_watch:
         helper.watcher.join(5)

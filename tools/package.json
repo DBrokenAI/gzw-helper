@@ -1,5 +1,0 @@
-{
-  "name": "gzw-helper-tools",
-  "private": true,
-  "dependencies": { "acorn": "8.19.2" }
-}
