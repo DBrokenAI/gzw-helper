@@ -123,16 +123,16 @@ class Helper:
 CLOSE = {}
 
 
-def close_up(x, y, align):
+def close_up(x, y, align, wide=False):
     """A sharp piece of the real map around a spot, with the spot ringed."""
     import cv2
-    key = (x, y)
+    key = (x, y, wide)
     if key not in CLOSE:
         if len(CLOSE) > 200:
             CLOSE.clear()
         a = align["affine"]
         px, py = (a[r][0] * x + a[r][1] * y + a[r][2] for r in (0, 1))
-        w, h = 220, 120                       # about 250 m across
+        w, h = (440, 260) if wide else (220, 120)       # about 850 or 430 m across
         x0, y0 = int(min(max(px - w / 2, 0), 8192 - w)), int(min(max(py - h / 2, 0), 4096 - h))
         c, r = x0 // 1024, y0 // 1024
         def tile(i, j):
@@ -142,8 +142,9 @@ def close_up(x, y, align):
         img = big[y0 - r * 1024:, x0 - c * 1024:][:h, :w]
         img = cv2.resize(img, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
         at = (int((px - x0) * 3), int((py - y0) * 3))
-        cv2.circle(img, at, 34, (20, 24, 18), 7, cv2.LINE_AA)
-        cv2.circle(img, at, 34, (46, 171, 255), 3, cv2.LINE_AA)
+        if not wide:
+            cv2.circle(img, at, 34, (20, 24, 18), 7, cv2.LINE_AA)
+            cv2.circle(img, at, 34, (46, 171, 255), 3, cv2.LINE_AA)
         CLOSE[key] = cv2.imencode(".jpg", img, [1, 85])[1].tobytes()
     return CLOSE[key]
 
@@ -199,9 +200,9 @@ def handler(helper, port=PORT):
                 return self.send(json.dumps({"me": helper.watcher.track.live(), "look": helper.looking()}).encode(), "application/json")
             if self.path == "/layers":
                 return self.send(json.dumps(helper.layers()).encode(), "application/json")
-            m = re.fullmatch(r"/close/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)", self.path)
+            m = re.fullmatch(r"/(close|wide)/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)", self.path)
             if m:
-                return self.send(close_up(float(m[1]), float(m[2]), helper.align), "image/jpeg", cache="max-age=86400")
+                return self.send(close_up(float(m[2]), float(m[3]), helper.align, m[1] == "wide"), "image/jpeg", cache="max-age=86400")
             m = re.fullmatch(r"/photo/([\w-]+\.(?:png|webp|jpg))", self.path)
             if m and (f := ROOT / "data" / "photos" / m[1]).is_file():
                 kind = {"png": "png", "webp": "webp", "jpg": "jpeg"}[f.suffix[1:]]

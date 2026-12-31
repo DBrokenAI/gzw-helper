@@ -28,18 +28,19 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--go);outline-offset:
 a{color:inherit;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px}
 h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 
-header{grid-column:1/-1;display:flex;align-items:center;gap:8px;height:52px;padding:0 16px;background:var(--ink);border-bottom:1px solid var(--line)}
+header{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:0 16px;padding:0 16px;background:var(--ink);border-bottom:1px solid var(--line)}
+.h-side{display:flex;align-items:center;min-width:0}.h-side.end{justify-content:flex-end;gap:4px}
 #note{flex:1;min-width:0;display:flex;align-items:center;gap:10px;font:600 16px var(--head);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #note::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--you);box-shadow:0 0 0 4px #3ee57726}
 #note.idle::before{background:var(--dim);box-shadow:none}
 #note.bad{color:var(--bad)}#note.bad::before{background:var(--bad);box-shadow:none}
-.read{display:flex;align-items:center;gap:8px;padding:5px 12px 5px 9px;border-radius:7px;color:var(--soft);font-size:13px;white-space:nowrap}
-.read b{color:var(--text);font-weight:600}
+.read{display:flex;align-items:center;gap:7px;padding:0 9px 0 5px;color:var(--soft);font-size:12.5px;line-height:1.3;white-space:nowrap}
+.read b{display:block;color:var(--text);font-weight:600}
 .read svg{color:var(--you)}.read.no svg{color:var(--dim)}.read.no b{color:var(--go)}
 
 aside{display:flex;flex-direction:column;min-height:0;background:var(--bg);border-right:1px solid var(--line)}
-#tabs{display:grid;grid-template-columns:repeat(7,1fr);padding:0 4px;border-bottom:1px solid var(--line);background:var(--ink)}
-#tabs button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 2px 8px;color:var(--dim);font:600 13px var(--head);border-bottom:3px solid transparent;position:relative}
+#tabs{display:grid;grid-template-columns:repeat(7,80px);height:66px}
+#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:3px 2px 0;color:var(--dim);font:600 13.5px var(--head);border-bottom:3px solid transparent;position:relative}
 #tabs button:hover{color:var(--text)}
 #tabs button[aria-selected=true]{color:var(--text);border-color:var(--go)}
 #tabs button[aria-selected=true] svg{color:var(--go)}
@@ -55,7 +56,7 @@ h2:first-child{margin-top:0}
 .cell{font-family:var(--head);color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
 
 .leg.been{opacity:.5}.warn.safe{color:#a9c8ff}.warn.safe svg{color:#4b95ff}
-#look{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:5;display:grid;gap:3px;min-width:320px;max-width:560px;padding:14px 20px;border-radius:10px;background:#121510f5;border-left:6px solid var(--dim)}#look[hidden]{display:none}#look b{font:600 24px/1.2 var(--head)}#look .do{font-weight:700;font-size:17px}#look span{color:var(--soft)}#look.keep{border-color:#3ee577}#look.keep .do{color:#3ee577}#look.later{border-color:#64b1ff}#look.later .do{color:#64b1ff}#look.sell{border-color:#ffab2e}#look.sell .do{color:#ffab2e}
+#look{position:absolute;left:50%;top:80px;transform:translateX(-50%);z-index:5;display:grid;gap:3px;min-width:320px;max-width:560px;padding:14px 20px;border-radius:10px;background:#121510f5;border-left:6px solid var(--dim)}#look[hidden]{display:none}#look b{font:600 24px/1.2 var(--head)}#look .do{font-weight:700;font-size:17px}#look span{color:var(--soft)}#look.keep{border-color:#3ee577}#look.keep .do{color:#3ee577}#look.later{border-color:#64b1ff}#look.later .do{color:#64b1ff}#look.sell{border-color:#ffab2e}#look.sell .do{color:#ffab2e}
 .legs{margin:18px 0 6px;display:grid;gap:0}
 .leg{display:grid;grid-template-columns:34px 1fr;gap:12px;min-height:50px;position:relative;width:100%}
 .leg:not(:last-child)::after{content:"";position:absolute;left:16px;top:35px;bottom:-1px;border-left:2px dashed var(--edge)}
@@ -154,13 +155,75 @@ canvas.hit{cursor:pointer}canvas.drag{cursor:grabbing}
 #card .acts{display:flex;gap:7px;margin-top:13px}
 #tip{pointer-events:none;padding:6px 10px;font-size:13px;max-width:260px;border-radius:6px}
 #tip b{display:block;font:600 14px var(--head)}#tip span{color:var(--soft)}
+
+/* ---- the look: field tablet, one amber accent, depth from light not from boxes */
+:root{--topo:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='160' fill='none' stroke='%238fa57e' stroke-opacity='.13' stroke-width='1.3'%3E%3Cpath d='M0 22C90 -12 150 52 240 16S400 -8 480 22'/%3E%3Cpath d='M0 46C104 12 136 76 240 40S414 16 480 46'/%3E%3Cpath d='M0 70C116 36 124 100 240 64S426 40 480 70'/%3E%3Cpath d='M0 96C100 62 140 126 240 90S410 66 480 96'/%3E%3Cpath d='M0 122C82 88 158 152 240 116S392 92 480 122'/%3E%3Cpath d='M0 148C94 114 146 178 240 142S404 118 480 148'/%3E%3C/svg%3E");--rise:inset 0 1px 0 #ffffff0d,0 1px 2px #0006}
+body{background:#0f120d}
+header{position:relative;z-index:4;background:var(--topo) center/480px,linear-gradient(#171c14,#0d100b);box-shadow:0 1px 0 #000,0 8px 24px #0007}
+#tabs button{border-radius:0;transition:color .12s,background .12s}
+#tabs button:hover{background:linear-gradient(transparent,#ffffff0c)}
+#tabs button[aria-selected=true]{background:linear-gradient(transparent,#ffab2e2b)}
+#tabs em{background:var(--go);color:#1d1300;font-weight:700}
+aside{background:linear-gradient(90deg,#141811,#10130e);box-shadow:6px 0 24px #0006;z-index:3}
+#side.turn>*{animation:turn .2s ease-out both}
+@keyframes turn{from{opacity:0;transform:translateY(7px)}}
+@media (prefers-reduced-motion:reduce){#side.turn>*{animation:none}}
+
+.hero{position:relative;margin:-18px -18px 0;min-height:240px;display:flex;flex-direction:column;justify-content:flex-end;padding:18px 18px 0;background:var(--topo) center/480px,#1b2117;overflow:hidden}
+.hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
+.hero::before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(#0f120d10,#0f120d59 35%,#11150fe0 72%,#12160f)}
+.hero>*:not(img){position:relative;z-index:2}
+.hero h1{font-size:36px;letter-spacing:-.01em;text-shadow:0 2px 12px #000a}
+.hero .lead{text-shadow:0 1px 6px #000}
+.hero .sub{color:#d9dfd1;text-shadow:0 1px 6px #000}
+.stats{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin-top:16px;border-top:1px solid #ffffff1f}
+.stats div{padding:10px 0 4px}.stats div+div{padding-left:14px;border-left:1px solid #ffffff1f}
+.stats b{display:block;font:600 22px/1.15 var(--head);font-variant-numeric:tabular-nums}.stats span{color:var(--soft);font-size:12.5px}
+
+.legs{margin:16px 0 10px}
+.leg{border-radius:10px;padding:7px 8px 0;margin:0 -8px;width:calc(100% + 16px);min-height:52px}
+.leg:hover{background:#ffffff08}
+.leg:not(:last-child)::after{left:24px;top:44px;bottom:-5px;border-left:2px solid #4a5a45}
+.leg i{box-shadow:0 0 0 3px #12160f}
+.leg i.num{background:linear-gradient(#ffc262,#f79a17);box-shadow:0 0 0 3px #12160f,inset 0 1px 0 #ffffff80}
+.leg div{padding-bottom:12px}
+.leg.next{background:linear-gradient(100deg,#ffab2e2e,#ffab2e10);box-shadow:inset 0 0 0 1px #ffab2e59;padding-top:11px;margin-bottom:8px}
+.leg.next::after{top:50px;bottom:-14px}
+.leg.next b{font-size:19px}.leg.next span{color:#e3d9c4}.leg.next i{box-shadow:none}
+.leg .now{display:block;font-style:normal;color:var(--go);font:600 13px var(--head)}
+
+h2{display:flex;align-items:center;gap:12px;font-size:18px;margin:30px 0 12px}
+h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.task,.empty{background:linear-gradient(#1f251b,#191e16);box-shadow:var(--rise);border-radius:12px;padding:15px 16px;margin-bottom:10px}
+.line{padding:9px 8px;border-radius:10px}
+.line+.line{box-shadow:0 -1px 0 #ffffff0a}
+.line:hover{background:#ffffff0a}
+.line .n:not(.chip){background:linear-gradient(#2d352a,#20261d);box-shadow:var(--rise);font-variant-numeric:tabular-nums}
+.line .far{font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
+.warn{border-radius:10px;padding:11px 13px;margin-top:6px}
+.warn svg{margin-top:1px}
+.warn.safe{background:#4b95ff1c}
+.btn{border-radius:8px;padding:8px 13px;background:linear-gradient(#2d352a,#232a20);box-shadow:var(--rise)}
+.btn.main{background:linear-gradient(#ffc05c,#f99f1f);box-shadow:inset 0 1px 0 #ffffff80,0 3px 12px #ffab2e33}.btn.main:hover{background:linear-gradient(#ffcb78,#ffab2e)}
+.part,.pic{border-radius:10px}
+.pic{box-shadow:var(--rise)}
+
+main::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;box-shadow:inset 0 0 150px 20px #0009}
+.float{z-index:2;background:linear-gradient(#1b2017f7,#11150ff7);border-radius:12px;box-shadow:0 0 0 1px #ffffff14,inset 0 1px 0 #ffffff12,0 10px 30px #000a}
+#layers button,#view button,#zoom button{border-radius:8px;transition:color .12s,background .12s}
+#view button[aria-pressed=true]{background:linear-gradient(#ffc05c,#f99f1f);color:#1d1300;box-shadow:inset 0 1px 0 #ffffff80}
+#look{background:linear-gradient(#1f251bfa,#12160ffa);border-radius:14px;padding:16px 22px 17px;border:0;box-shadow:0 0 0 2px var(--dim),0 14px 44px #000c}
+#look.keep{box-shadow:0 0 0 2px #3ee577,0 14px 44px #000c}#look.later{box-shadow:0 0 0 2px #64b1ff,0 14px 44px #000c}#look.sell{box-shadow:0 0 0 2px #ffab2e,0 14px 44px #000c}
+#look b{font-size:27px}#look .do{font-size:19px}
+#tip{background:#0d100bfa;border-radius:9px;padding:8px 12px}
 [hidden]{display:none!important}
+@media (max-width:1330px){header{grid-template-columns:minmax(0,1fr) auto}#tabs{grid-column:1/-1;grid-row:2;justify-content:center;height:60px}.h-side{height:46px}}
 @media (max-width:1150px){#layers em{display:none}#layers button{padding:7px 8px}}
 </style>
 </head>
 <body>
-<header><img src="/app.png" alt="" width="30" height="30" style="margin-right:12px"><div id="note" class="idle">Starting</div><div id="reads" style="display:flex"></div><button type="button" id="scan" aria-pressed="false">Scan</button><a href="/live" style="margin-left:18px;color:#ffab2e;font-weight:600;white-space:nowrap">Live testing</a></header>
-<aside><div id="tabs" role="tablist"></div><div id="side" role="tabpanel"></div></aside>
+<header><div class="h-side"><img src="/app.png" alt="" width="30" height="30" style="margin-right:12px"><div id="note" class="idle">Starting</div></div><div id="tabs" role="tablist"></div><div class="h-side end"><div id="reads" style="display:flex"></div><button type="button" id="scan" aria-pressed="false">Scan</button><a href="/live" style="margin-left:10px;color:#ffab2e;font-weight:600;white-space:nowrap">Live testing</a></div></header>
+<aside><div id="side" role="tabpanel"></div></aside>
 <main>
   <canvas id="map" aria-label="Map of Lamang. Everything on it is also listed in the panel."></canvas>
   <div id="layers" class="float"></div>
@@ -268,16 +331,21 @@ const view={
  trip(){
   const s=picked(),out=[];
   if(!s)return[empty('Open your map or tasks','The helper reads them as soon as they are on screen. There is nothing to type.')];
-  out.push(el('div','lead',s===S.plan.stops[0]?'Best next trip':'Selected trip'),el('h1','',region(s.region)));
   const n=s.tasks.length+s.then.reduce((a,t)=>a+t.tasks.length,0),m=new Set([...s.pick_up,...s.then.flatMap(t=>t.pick_up)]).size;
-  out.push(el('p','sub',[n?(n===1?'1 quest':n+' quests')+' you are on':'',m?m+' you can accept first':''].filter(Boolean).join(', ')+(s.from_you?', '+far(s.from_you.cells)+' '+s.from_you.way+' of you':'')));
+  // A real picture of the place when there is one, and the trip in three numbers.
+  const shot=all(s).flatMap(id=>[...(L.photos[id]||[]),...S.tasks[id].items.flatMap(i=>L.photos[i]||[])])[0],todo=s.route.filter(p=>!p.been),foot=s.over?s.out.cells:todo.reduce((t,p)=>t+p.cells,0)+s.out.cells+(s.back?.take?s.back.cells:0);
+  const hero=el('div','hero',el('div','lead',s===S.plan.stops[0]?'Best next trip':'Selected trip'),el('h1','',region(s.region)),
+    el('p','sub',[n?(n===1?'1 quest':n+' quests')+' you are on':'',m?m+' you can accept first':''].filter(Boolean).join(', ')),
+    el('div','stats',...[[todo.length,todo.length===1?'stop left':'stops left'],[far(foot),'on foot'],...(s.from_you?[[far(s.from_you.cells),s.from_you.way+' of you']]:[])].map(([v,t])=>el('div','',el('b','',v),el('span','',t)))));
+  {const i=el('img'),r=L.regions[s.region]||s;i.src=shot?'/photo/'+shot.src.split('/').pop():'/wide/'+r.x.toFixed(2)+'_'+r.y.toFixed(2);i.alt='';hero.prepend(i)}out.push(hero);
   const fly=chip('heli','var(--you)','i'),b=s.back,post=b&&(OWN[b.owner][0]+' when your map last showed it, '+ago(b.at));let step=0;
   if(s.over)out.push(el('div','warn',svg('check',17),el('span','','You have been to every stop here. Fly out and hand in what you have, or pick another trip below.')));
-  out.push(el('div','legs',
+  const legs=el('div','legs',
     s.leave?button('leg',()=>go(s.leave,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',(s.leave.cells<.5?'Fly out from ':'Walk '+far(s.leave.cells)+' '+s.leave.way+', fly out from ')+s.leave.name),el('span','','Last trip done, get your loot home. Call the helicopter about 100 m before you get there and wait in cover'))):null,
     s.walk?null:button('leg',()=>go(s.lz,1.8),fly,el('div','',el('b','','Fly to '+s.lz.name),el('span','','Cell '+cell(s.lz)+(s.lz.state==='open'?'':'. Not checked on your map yet')))),
     b?.take?button('leg',()=>go(b,2),chip('cop',OWN[b.owner][1],'i'),el('div','',el('b','','Take outpost '+b.name+' first, '+far(b.cells?gap(b,s.walk?S.position:s.lz):0)+' '+b.way),el('span','','Then you come back here if you die'+(b.instead?', not '+far(b.instead.cells)+' away at '+b.instead.name:'')+'. '+post))):null,
-    ...[...s.route.filter(p=>!p.been),null,...s.route.filter(p=>p.been)].map((p,i)=>!p?button('leg',()=>go(s.out,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',s.out.cells<.5?'Fly out right there, from '+s.out.name:(s.over?'Walk ':'Then ')+far(s.out.cells)+' '+s.out.way+', fly out from '+s.out.name),el('span','','Cell '+cell(s.out)+'. Call the helicopter about 100 m before you get there and wait in cover'+(s.out.state==='open'?'':'. Not checked on your map yet')))):button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?'Been there':p.cells<.5?(s.walk?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p)))))));
+    ...[...s.route.filter(p=>!p.been),null,...s.route.filter(p=>p.been)].map((p,i)=>!p?button('leg',()=>go(s.out,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',s.out.cells<.5?'Fly out right there, from '+s.out.name:(s.over?'Walk ':'Then ')+far(s.out.cells)+' '+s.out.way+', fly out from '+s.out.name),el('span','','Cell '+cell(s.out)+'. Call the helicopter about 100 m before you get there and wait in cover'+(s.out.state==='open'?'':'. Not checked on your map yet')))):button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?'Been there':p.cells<.5?(s.walk?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p))))));
+  legs.firstChild.classList.add('next');legs.firstChild.lastChild.prepend(el('em','now','Next'));out.push(legs);
   out.push(el('p','sub','The numbers are the places to go, in order. Dashed circles are areas to search. Press Whole map to see everything else.'));
   if(b&&!b.take)out.push(el('div','warn safe',svg('cop',17),el('span','','If you die, come back at your outpost '+b.name+', '+far(b.cells)+' from the nearest stop. It has your locker and vendors.')));
   if(s.unlock)out.push(el('div','warn',svg('lock',17),el('span','',s.unlock.name+' at '+cell(s.unlock)+' is closer, but it is not unlocked yet.')));
@@ -381,7 +449,7 @@ function side(){
   const box=$('side'),top=box.dataset.tab===tab?box.scrollTop:0;box.dataset.tab=tab;
   box.replaceChildren(...view[tab](),el('p','foot','Loot from the '+S.guide.loot_date+' game build. Keys and doors from 2026-10-22. Tasks checked '+S.guide.checked+'.'));box.scrollTop=top;
   const n={tasks:Object.values(S.tasks).filter(t=>t.status==='active').length,lz:Object.values(S.lz).filter(x=>x==='locked').length,pvp:live().length};
-  $('tabs').replaceChildren(...TABS.map(([id,t,i])=>{const b=button('',()=>{tab=id;store('tab',id);side();controls();draw()},svg(i,24),t,n[id]?el('em','',n[id]):null);b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===id);return b}))}
+  $('tabs').replaceChildren(...TABS.map(([id,t,i])=>{const b=button('',()=>{tab=id;store('tab',id);side();controls();draw();const x=$('side');x.classList.remove('turn');void x.offsetWidth;x.classList.add('turn')},svg(i,24),t,n[id]?el('em','',n[id]):null);b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===id);return b}))}
 function head(){
   const n=$('note');n.textContent=S.error?'Cannot read the screen: '+S.error:S.note;n.className=S.error?'bad':S.tab?'':'idle';
   const r=(ok,label,yes,no)=>el('div','read'+(ok?'':' no'),svg(ok?'check':'close',15),el('span','',label+' ',el('b','',ok?yes:no)));
@@ -481,7 +549,7 @@ function draw(){
   // the trip: flight, then walk
   if(now&&!finding){const a=at(now.lz);cx.lineCap='round';
     const leg=(p,q,c,dash,t,bend)=>{const mx=(p[0]+q[0])/2+(q[1]-p[1])*bend,my=(p[1]+q[1])/2-(q[0]-p[0])*bend,len=Math.hypot(q[0]-p[0],q[1]-p[1]);if(len<14)return;
-      for(const[w,s]of[[6,'#0a0c09a0'],[2.75,c]]){cx.beginPath();cx.moveTo(...p);cx.quadraticCurveTo(mx,my,...q);cx.lineWidth=w;cx.strokeStyle=s;cx.setLineDash(w>5?[]:dash);cx.stroke()}cx.setLineDash([]);
+      for(const[w,s]of[[13,c+'2e'],[6,'#0a0c09b0'],[3,c]]){cx.beginPath();cx.moveTo(...p);cx.quadraticCurveTo(mx,my,...q);cx.lineWidth=w;cx.strokeStyle=s;cx.setLineDash(w>5?[]:dash);cx.stroke()}cx.setLineDash([]);
       if(len>120){const x=(p[0]+2*mx+q[0])/4,y=(p[1]+2*my+q[1])/4;cx.font='600 13px Bahnschrift';const w=cx.measureText(t).width+16;shadow(1);box(x-w/2,y-11,w,22,11);cx.fillStyle='#10130e';cx.fill();shadow(0);cx.lineWidth=1.5;cx.strokeStyle=c;cx.stroke();cx.fillStyle='#fff';cx.textAlign='center';cx.fillText(t,x,y+4.5);cx.textAlign='left';taken.push([x-w/2,y-11,x+w/2,y+11])}};
     if(S.position){const todo=now.route.filter(r=>!r.been),near=now.leave||now.over?now.leave||now.out:now.back?.take&&now.walk?now.back:todo[0],down=!!now.leave||now.over||now.walk||gap(S.position,now.lz)<4;    // landed: point at the nearest stop
       const to=down?near:now.lz;leg(at(S.position),at(to),'#3ee577',[2,8],far(gap(S.position,to)),down?0:.12)}
