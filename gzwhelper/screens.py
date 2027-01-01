@@ -13,11 +13,16 @@ def scale_of(frame):
 
 
 def at_camp(frame):
-    """With the menu open: are you in base camp? Only there the bar at the top has all seven tabs."""
+    """With the menu open: are you in base camp? Only there the bar at the top has all seven tabs.
+    None when that cannot be seen."""
     s = scale_of(frame)
     gray = frame[int(42 * s):int(70 * s)].min(axis=2)
-    words = lambda i: float((gray[:, int((TAB_X0 + i * TAB_W + 30) * s):int((TAB_X0 + (i + 1) * TAB_W - 30) * s)] > 130).mean())
-    return words(5) > .02 and words(6) > .02
+
+    def words(i):               # white letters stand out from what is behind them, a bright sky does not
+        part = gray[:, int((TAB_X0 + i * TAB_W + 30) * s):int((TAB_X0 + (i + 1) * TAB_W - 30) * s)]
+        return .02 < float((part > max(130, float(np.median(part)) + 60)).mean()) < .3
+    a, b = words(5), words(6)
+    return a if a == b else None            # one of them is covered, by an open bag or a bright sky
 
 
 def active_tab(frame):
@@ -35,5 +40,5 @@ def active_tab(frame):
         best.sort(reverse=True)
         if best[0][0] > 0.85 and best[1][0] < 0.5:
             i = TABS.index(best[0][1])
-            return TABS[i] if i < 3 or at_camp(frame) else FIELD[i] if i < len(FIELD) else None
+            return TABS[i] if i < 3 or at_camp(frame) is not False else FIELD[i] if i < len(FIELD) else None
     return None

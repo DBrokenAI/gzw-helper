@@ -5,6 +5,17 @@ from collections import defaultdict
 from rapidfuzz import fuzz, process
 
 ROMAN = re.compile(r"^[ivxl1|!]{1,5}$", re.I)
+def own_base(at, faction, towns):
+    """Every faction's base says BASE CAMP on the map. Yours is the one beside your own faction's town."""
+    known = {f: towns[t] for f, t in FACTION_REGION.items() if t in towns}
+    if not at:
+        return False
+    if faction not in known:            # not seen yet: believe it until it is
+        return True
+    far = {f: (r["x"] - at[0]) ** 2 + (r["y"] - at[1]) ** 2 for f, r in known.items()}
+    return min(far, key=far.get) == faction
+
+
 FACTION_REGION = {"MSS": "Pha Lang", "CSI": "Kiu Vongsa", "LRI": "Nam Thaven"}
 FACTION_TEXT = {"mithras security": "MSS", "crimson shield": "CSI", "lamang recovery": "LRI"}
 

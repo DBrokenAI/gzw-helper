@@ -53,6 +53,36 @@ def shortest(start, points, exits=()):
     return best, length(best)
 
 
+def ways(points, exits):
+    """The shortest walk past all points and out that keeps the steps of each quest in their order, from any
+    start: a function start -> (order, length). None when there are too many points to try them all."""
+    n = len(points)
+    if n > 10:
+        return None
+    need = [sum(1 << i for i, p in enumerate(points) if p is not q and early([q, p])) for q in points]
+    far = [[dist(a, b) for b in points] for a in points]
+    full, rest = (1 << n) - 1, {}
+    for done in range(full, 0, -1):             # from the end back: what is left to walk once these are done
+        for last in range(n):
+            if done >> last & 1:
+                if done == full:
+                    rest[done, last] = min((dist(points[last], z) for z in exits), default=0), None
+                else:
+                    rest[done, last] = min(((far[last][k] + rest[done | 1 << k, k][0], k) for k in range(n) if not done >> k & 1 and need[k] & ~done == 0), default=(float("inf"), None))
+
+    def way(start):
+        length, k = min((dist(start, points[i]) + rest[1 << i, i][0], i) for i in range(n) if not need[i]) if not all(need) else (float("inf"), 0)
+        if length == float("inf"):              # steps that wait for each other: no order is right, so just the shortest
+            return shortest(start, points, exits)
+        order, done = [], 0
+        while k is not None:
+            order.append(points[k])
+            done |= 1 << k
+            k = rest[done, k][1]
+        return order, length
+    return way
+
+
 def steady(start, order, old, exits=(), fixed=False, foot=False):
     """Your stops in the order you had them, new ones slipped in where they cost least,
     unless that has become clearly longer than the best order. fixed: you chose the order yourself.
@@ -512,21 +542,37 @@ class Planner:
         # Out by a landing zone that is not on an enemy outpost's doorstep, if there is one.
         foes = [o for n, o in outposts.items() if o["owner"] == "enemy" and not (first and n == first["name"])]
         exits = [z for z in usable if all(dist(z, o) > 2.5 for o in foes)] or usable
-        near = sorted(usable, key=lambda z: dist(z, first) if first else min(dist(z, p) for p in points))[:5]
-        way_in = lambda z: (dist(z, first), shortest(first, points, exits)) if first else (0, shortest(z, points, exits))
-        lz, (_, (order, _)) = min(((z, way_in(z)) for z in near), key=lambda c: c[1][0] + c[1][1][1])
+        # Landing zone, order of the stops and way out are weighed together: the nearest zone to some stop is
+        # of no use when the quest starts at another one.
+        walked = lambda s, o: dist(s, o[0]) + sum(dist(a, b) for a, b in zip(o, o[1:])) + min(dist(o[-1], z) for z in exits)
+
+        def by_hand(s):
+            o = in_order(shortest(s, points, exits)[0], lambda o: walked(s, o))
+            return o, walked(s, o)
+        way_from = ways(points, exits) or by_hand
+        if first:
+            lz, (order, best) = min(usable, key=lambda z: dist(z, first)), way_from(first)
+            best += dist(lz, first)
+        else:
+            near = usable if len(points) <= 10 else sorted(usable, key=lambda z: min(dist(z, p) for p in points))[:5]
+            lz, (order, best) = min(((z, way_from(z)) for z in near), key=lambda c: c[1][1])
         trip["walk"] = bool(pos) and min(dist(pos, p) for p in points + ([first] if first else [])) <= 8        # close enough already: no flight
         if trip["walk"]:
-            order = shortest(first or pos, points, exits)[0]
-        begin = first or (pos if trip["walk"] else lz)
-        order = in_order(order, lambda o: dist(begin, o[0]) + sum(dist(a, b) for a, b in zip(o, o[1:])) + min(dist(o[-1], z) for z in exits))
+            order, best = way_from(first or pos)
+            best += dist(pos, first) if first else 0
         if keep:
+            best_lz = lz
             old = next((z for z in usable if z["name"] == keep["lz"]), lz)
             begin = first or next((p for x, y in keep["order"] for p in points if hypot(p["x"] - x, p["y"] - y) < .8), order[0])
             # A teammate has one much closer: that is worth changing for, unless you picked yours yourself.
             close = min((z for z in usable if z["state"] == "mate"), key=lambda z: dist(z, begin), default=None)
             lz = close if close and not keep.get("lz_mine") and dist(close, begin) + 3 < dist(old, begin) else old
             order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits, keep.get("mine"), trip["walk"])
+            # Your route never changes by itself. Is there a clearly shorter one, you are asked.
+            here = pos if trip["walk"] else lz
+            kept = (dist(here, first) + walked(first, order)) if first else walked(here, order)
+            if not trip["over"] and not (keep.get("mine") or keep.get("lz_mine") or keep.get("out")) and kept - best > max(4, .1 * kept):
+                trip["shorter"] = {"save": round(kept - best, 1), "now": round(kept, 1), "lz": None if trip["walk"] else best_lz["name"]}
         if trip["walk"] and not first and not (keep and keep.get("mine")) and dist(pos, order[0]) > BESIDE:
             for p in sorted((p for p in order if dist(pos, p) <= BESIDE), key=lambda p: dist(pos, p)):
                 rest = [q for q in order if q is not p]

@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import capture, fit, flight, hud, lobby, loot, mapread, progress, questmap, readers, screens
+from . import match, capture, fit, flight, hud, lobby, loot, mapread, progress, questmap, readers, screens
 from .practice import Practice
 from .scan import Scan
 from .track import MOVING, Tracker
@@ -47,6 +47,9 @@ class Watcher(threading.Thread):
         self.progress, self.steps_of = progress.Progress(state), lambda t: guide["tasks"][t]["spots"]
         self._air_at, self._no_line, self.flights = 0.0, 0, flight.Notes(Path(root) / "data" / "flights")
         self.quest_places, self._quests_at = dict, 0.0              # the app says where each quest's mark belongs
+        if not match.own_base(state.d["places"].get("base"), state.d["faction"], guide["regions"]):
+            state.d["places"]["base"] = None                          # another faction's was once taken for yours
+        self._camp = None, 0, 0                                       # the menu shows base camp or not: since when, last look
         self._by_menu = None                                          # the order of a flight only the menu told about
         self._dead, self._dead_at, self._reborn = None, 0, 0          # the screen after you were killed, and when you came back
         self.away, self._menu_at, self._back = None, 0.0, 0         # "menu" or "closed" while you are not in a raid
@@ -422,10 +425,16 @@ class Watcher(threading.Thread):
 
     def left_camp(self, now, camp):
         """You sat in a menu while the helicopter left: outside base camp the menu has fewer tabs."""
+        if camp is None:
+            return
+        if self._camp[0] != camp or now - self._camp[2] > 1:
+            self._camp = camp, now, now
+        self._camp = camp, self._camp[1], now
+        steady = now - self._camp[1]
         o = self.coming(now)
-        if o and not camp and o["from"][0] == "Base Camp" and now > o["pickup"] - flight.EARLY:
+        if o and not camp and steady >= 1 and o["from"][0] == "Base Camp" and now > o["pickup"] - flight.EARLY:
             self.took_off(now, o, True)
-        elif camp and self._by_menu and self.track.flight:      # you did not get on after all
+        elif camp and steady >= 3 and self._by_menu and self.track.flight:      # you did not get on after all
             (_, x, y), self._by_menu = self._by_menu["from"], None
             self.track.hint(x, y, now, 60)
 
@@ -505,8 +514,13 @@ class Watcher(threading.Thread):
             st.see_tasks(readers.read_task_list(rows, self.matcher, st.d["faction"]), now)
             rows = readers.lines(self.ocr, frame, readers.MAP_VIEW)
             st.d["faction"] = st.d["faction"] or readers.read_faction(rows)
-            places = readers.read_places(rows, r["scale"], self.guide["lz"], self.regions)
+            places = readers.read_places(rows, r["scale"], self.guide["lz"], self.regions, frame)
+            own = lambda p: match.own_base(p.get("base"), st.d["faction"], self.guide["regions"])
+            if not own(places):
+                places["base"] = None
             st.see_places(places)
+            if not own(st.d["places"]):
+                st.d["places"]["base"] = None
             if flight and self.track.flight and not self.track.flight["to"]:     # this same look may show where home is
                 self.track.fly(*flight[:4], self.destination(flight[4]))
             st.see_outposts(readers.read_outposts(frame, rows, r["scale"], self.not_outposts), now)
@@ -553,6 +567,7 @@ class Watcher(threading.Thread):
             return None
         to = self.destination(trip[0])
         self.track.fly(*at, now, trip[1], to)
+        self._by_menu = None                            # your map says so: no doubt about it any more
         self.order = None
         fast = to and flight.pace(at, to[1:], trip[1])
         if fast:                                        # how fast yours really fly

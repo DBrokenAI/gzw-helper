@@ -175,3 +175,26 @@ def test_your_order_says_where_you_came_back(helper, monkeypatch, back, there):
     monkeypatch.setattr(mapread, "read_air", lambda ocr, part: {"on": False, "waits": True, "to": "Echo 1", "pickup": "Base Camp", "left": 28})
     w.ordered(None, now, None)
     assert w.order and (abs(w.track.guess()["y"] - 170.0) < .01) == there       # you can also order one to somewhere you are not
+
+
+def test_another_factions_base_is_never_yours(tmp_path):
+    from gzwhelper.match import own_base
+    towns = app.Helper(state_path=tmp_path / "a.json").guide["regions"]
+    west, east = [133.8, 170.1], [207.9, 170.6]                 # both say BASE CAMP on the map
+    assert own_base(west, "CSI", towns) and not own_base(east, "CSI", towns)
+    assert own_base(east, "MSS", towns) and not own_base(west, "MSS", towns)
+    assert own_base(east, None, towns) and not own_base(None, "CSI", towns)      # unknown faction: believed for now
+    st = State(tmp_path / "b.json")
+    st.d["faction"], st.d["places"]["base"] = "CSI", east
+    st.save()
+    assert app.Helper(state_path=tmp_path / "b.json").state.d["places"]["base"] is None      # a wrong one from before is gone
+
+
+@pytest.mark.skipif(not (FIX / "order_list1.jpg").exists(), reason="no pictures on this PC")
+def test_only_the_blue_sign_is_your_base(ocr):
+    from gzwhelper import mapread, readers
+    def signs(name):
+        f = mapread.normalise(cv2.imread(str(FIX / name)))
+        return [readers.blue_badge(f, r) for r in readers.lines(ocr, f, readers.MAP_VIEW) if readers._plain(r["t"]) == "basecamp"]
+    assert signs("flight1.png") == signs("map2.png") == signs("squad1.png") == [True]
+    assert signs("order_list1.jpg") == [False]                  # the list you order a helicopter from

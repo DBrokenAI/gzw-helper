@@ -31,7 +31,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.11"
+VERSION = "1.12"
 
 
 class Helper:
@@ -267,8 +267,10 @@ class Helper:
                 else:
                     r["stops"].sort(key=rank)
             elif do == "best":
-                if mine:
-                    r.update(order=[], mine=False)
+                if mine:                                # the landing zone is weighed again too
+                    r.update(order=[], mine=False, lz=None)
+                    for k in ("lz_mine", "out"):
+                        r.pop(k, None)
                 else:
                     r["stops"] = shortest(zones[r["lz"]], r["stops"], [zones[r["out"]]])[0]
             elif do == "skip":

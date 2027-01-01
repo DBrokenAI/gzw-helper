@@ -210,14 +210,21 @@ def _plain(text):
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-def read_places(rows, scale, guide_lz, regions):
+def blue_badge(frame, r):
+    """Your own base has a blue sign right above its name. The list you order a helicopter from says BASE CAMP too, without one."""
+    mid, y = int((r["x"] + r["x2"]) / 2), int(r["y"])
+    part = frame[max(0, y - 46):max(1, y - 2), max(0, mid - 34):mid + 34]
+    return float((cv2.inRange(cv2.cvtColor(part, cv2.COLOR_BGR2HSV), (99, 121, 151), (117, 255, 255)) > 0).mean()) > .1
+
+
+def read_places(rows, scale, guide_lz, regions, frame=None):
     """Landing zones and towns as your own map shows them, plus which guide
     landing zones should be in view but are not there."""
     if not scale:
         return {"lz": {}, "region": {}, "absent": []}
     to_x = lambda px: scale["ax"] * px + scale["bx"]
     to_y = lambda py: scale["ay"] * py + scale["by"]
-    base = next(([round(to_x((r["x"] + r["x2"]) / 2), 1), round(to_y((r["y"] + r["y2"]) / 2 - ANCHOR), 1)] for r in rows if _plain(r["t"]) == "basecamp"), None)
+    base = next(([round(to_x((r["x"] + r["x2"]) / 2), 1), round(to_y((r["y"] + r["y2"]) / 2 - ANCHOR), 1)] for r in rows if _plain(r["t"]) == "basecamp" and (frame is None or blue_badge(frame, r))), None)
     if 1 / scale["ax"] < 25:                   # zoomed out, the map hides many of them
         return {"lz": {}, "region": {}, "absent": [], "base": base}
     lz_names, region_names = {_plain(z["name"]): z for z in guide_lz}, {_plain(r): r for r in regions if r}

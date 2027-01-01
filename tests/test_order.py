@@ -209,17 +209,39 @@ def test_you_sat_in_a_menu_while_it_left(helper):
     w.track.fix(*BASE[1:], now - 5)
     order = {"from": BASE, "to": LZ["Echo 1"], "pickup": now + 20, "at": now}
     w.order = w.told_order = order
-    w.left_camp(now, False)
+    def sit(start, camp, secs):
+        for i in range(int(secs * 10) + 1):
+            w.left_camp(start + i / 10, camp)
+    sit(now, False, 2)
     assert not w.track.flight                       # it is not there yet
-    w.left_camp(now + 21, True)
+    sit(now + 21, True, 2)
     assert not w.track.flight                       # still in camp
-    w.left_camp(now + 21, False)
+    sit(now + 23.1, False, 1.5)
     assert w.track.flight["to"][0] == "Echo 1" and w.order is None
-    w.left_camp(now + 24, True)
+    sit(now + 25, True, 1)
+    assert w.track.flight                           # a flicker says nothing
+    sit(now + 27, True, 4)
     assert not w.track.flight and abs(w.track.guess()["x"] - 133.31) < .01      # you did not get on
     w.order = order | {"from": LZ["Golf 3"]}
-    w.left_camp(now + 21, False)
+    sit(now + 33, False, 2)
     assert not w.track.flight                       # elsewhere the menu says nothing
+
+
+@FIELD
+def test_a_bright_sky_is_no_tab():
+    from gzwhelper import screens
+    see = lambda n: cv2.imread(str(FIX / n))
+    assert not [n for n in ("sky1.jpg", "sky2.jpg", "sky3.jpg") if screens.at_camp(see(n))]
+    assert screens.at_camp(see("camp2.jpg")) is None        # an open bag covers the last tab: no telling
+
+
+def test_a_covered_bar_changes_nothing(helper):
+    w, now = helper.watcher, time.time()
+    w.track.fix(*BASE[1:], now - 5)
+    w.order = {"from": BASE, "to": LZ["Echo 1"], "pickup": now, "at": now}
+    for i in range(40):
+        w.left_camp(now + i / 10, None)
+    assert not w.track.flight and w.order
 
 
 @FIELD

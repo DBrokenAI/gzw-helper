@@ -645,6 +645,12 @@ function fold(id,icon,colour,title,line,inside,cls=''){
   b.setAttribute('aria-expanded',is);if(!is)return[b];const d=el('div','inside');d.append(...inside().filter(Boolean));return[b,d]}
 // Asks before anything joins your trip: a quest of yours, of a teammate, or one you could accept, close to the way.
 const answer=async(tasks,d,done)=>{const r=await tell('/nearby',{tasks,do:d});await poll();drawn='';render();if(d==='add'&&r)frame('trip');say(r?done:'That did not work. Try again.')};
+// A clearly shorter way for the trip you are on: offered, never taken by itself.
+let longer='';
+function shorter(s){const q=s.shorter;if(!q||s!==picked()||!s.held||S.guess?.flying||S.order)return null;const k=s.region+Math.round(q.now/4);if(longer===k)return null;
+  return el('div','ask way',svg('route',22,'var(--go)'),el('div','',el('b','','There is a shorter way for this trip'),
+    el('span','',far(q.now-q.save)+' on foot instead of '+far(q.now)+(q.lz&&q.lz!==s.lz.name?', landing at '+q.lz+' instead of '+s.lz.name:', with the stops in another order')+'. The steps of each quest stay in the right order.'),
+    el('div','acts',button('btn main',()=>change({do:'best'},'This is the shortest way now.'),svg('check',14),'Use it'),button('btn',()=>{longer=k;drawn='';render()},'Keep mine'))))}
 // Your helicopter goes somewhere else than your route: ask, never switch by itself.
 let went=null;
 function noteFlight(){const f=S.guess?.flying,o=S.order&&!S.order.mate?S.order:null,d=f&&f.to?f:o,now=Date.now()/1000;
@@ -697,7 +703,7 @@ const view={
   if(s.over)out.push(el('div','warn',svg('check',17),el('span','','You have been to every stop here. Fly out and hand in what you have, or pick another trip below.')));
   const more=s.held&&!s.over&&S.plan.stops.filter(o=>!o.held&&!o.shared&&!o.team&&!o.over&&o.score>s.score*1.3+10).sort((a,b)=>b.score-a.score)[0];
   if(more)out.push(el('div','warn safe',svg('route',17),el('span','','A trip to '+region(more.region)+' would now get you more. '),button('btn',()=>takeTrip(more),'Switch')));
-  {const e=elsewhere(s);if(e)out.push(e)}
+  {const e=elsewhere(s)||shorter(s);if(e)out.push(e)}
   {const d=didYou();if(d)out.push(d)}
   {const a=asking(s);if(a)out.push(a)}
   // The next few steps; the rest of the way on request.
@@ -1102,7 +1108,7 @@ addEventListener('keydown',e=>{if(showing&&!/INPUT|TEXTAREA/.test(e.target.tagNa
 new ResizeObserver(()=>draw()).observe(cv);
 
 // ---------------------------------------------------------------- keep in step with the game
-function render(){head();if(flightKey!==undefined)flight();const k=JSON.stringify([routeOff,went&&[went.to,went.no],S.steps,S.away,S.tasks_read,S.map_read&&Math.floor((S.now-S.map_read)/60),S.left,S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
+function render(){head();if(flightKey!==undefined)flight();const k=JSON.stringify([longer,!!S.order,routeOff,went&&[went.to,went.no],S.steps,S.away,S.tasks_read,S.map_read&&Math.floor((S.now-S.map_read)/60),S.left,S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
 let busy=false;
 let howtoAt;async function poll(){if(busy)return;busy=true;try{if(!L){L=await(await fetch('/layers')).json();S=await(await fetch('/state')).json();controls()}else{S=await(await fetch('/state')).json();if(S.howto!==howtoAt){howtoAt=S.howto;L=await(await fetch('/layers')).json();drawn=''}}howtoAt=S.howto;S.fix=S.position;noteFlight();scanning();place();render();news()}
   catch(e){const n=$('note');n.textContent=e instanceof TypeError&&/fetch/i.test(e.message)?'The helper has stopped. Start it again from its desktop shortcut.':'Something went wrong in this window: '+e.message;n.className='bad'}finally{busy=false}}
