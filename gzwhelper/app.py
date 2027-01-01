@@ -34,7 +34,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.20"
+VERSION = "1.21"
 
 
 class Helper:
@@ -823,6 +823,8 @@ def handler(helper, port=PORT):
                     team, do = helper.team, d["do"]
                     if do == "leave":
                         team.leave()
+                    elif do == "color":
+                        team.paint(d["color"])
                     elif do == "join":
                         if not team.join(share.copied()):
                             raise ValueError

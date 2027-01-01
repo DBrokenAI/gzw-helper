@@ -3,6 +3,8 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
 from gzwhelper import share
 from gzwhelper.planner import Planner
 from gzwhelper.state import State
@@ -216,3 +218,21 @@ def test_finished_steps_travel_to_the_team(tmp_path):
     a.tell({"d": ["not-a-quest@1,2", 5]})
     assert not b.finished()
     a.leave(), b.leave()
+
+
+def test_your_team_sees_the_color_you_picked(tmp_path):
+    a, b = two(tmp_path, Air())
+    a.start()
+    b.join(a.invite())
+    a.tell()
+    b.tell()
+    assert b.view()["mates"][0]["color"] is None and a.view()["color"] is None      # nobody picked: the usual colors
+    a.paint("purple")
+    assert a.view()["color"] == "purple" and b.view()["mates"][0]["color"] == "purple"      # at once, not with the next message
+    assert State(tmp_path / "a.json").d["color"] == "purple"                        # and still after a restart
+    with pytest.raises(ValueError):
+        a.paint("url(x)")
+    a.tell({"c": "url(x)"})                                                         # only colors from the list count
+    assert b.view()["mates"][0]["color"] is None
+    a.leave()
+    b.leave()

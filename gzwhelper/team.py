@@ -20,6 +20,8 @@ from . import share
 INVITE = re.compile(r"GZWT1\.([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])")
 RELAYS = [("broker.emqx.io", 8084), ("test.mosquitto.org", 8081)]
 TICK = .2                       # seconds between two looks at where you are
+# The colors to choose from for your dot and your stops. Not red, yellow or amber: those are enemies, landing zones and the next step.
+COLORS = ("green", "blue", "purple", "pink", "teal", "orange", "lime")
 GONE = 90                       # seconds without a word before a teammate leaves the map
 
 
@@ -159,6 +161,20 @@ class Team:
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
+    def color(self):
+        """The color you picked for yourself, or None."""
+        c = self.state.d.get("color")
+        return c if c in COLORS else None
+
+    def paint(self, color):
+        """You pick a color: your team sees you in it right away. None: back to the usual ones."""
+        if color is not None and color not in COLORS:
+            raise ValueError
+        with self.state.lock:
+            self.state.d["color"] = color
+        self.state.save()
+        self.tell({"r": None})
+
     def speed(self, g, now):
         """How fast you go, in cells a second east and north, so your dot keeps moving on their map between two messages."""
         if not g or self.path and self.path[-1][3] != g["since"]:       # your map just gave the true spot: that jump is no speed
@@ -181,7 +197,7 @@ class Team:
             if not self.secret:
                 return
             self.last = max(self.last + 1, time.time_ns() // 1_000_000)
-            raw = json.dumps({"i": self.me, "n": self.last, "p": p or None, "r": self.route} | (extra or {}), separators=(",", ":")).encode()
+            raw = json.dumps({"i": self.me, "n": self.last, "p": p or None, "r": self.route, "c": self.color()} | (extra or {}), separators=(",", ":")).encode()
             nonce = secrets.token_bytes(12)
             raw, links = nonce + self.box.encrypt(nonce, raw, self.topic.encode()), list(self.links)
         for x in links:
@@ -281,7 +297,8 @@ class Team:
                 if q is not None:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
-                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
+                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true"),
+                                   "c": c if isinstance(c := d.get("c"), str) and c in COLORS else None}
                 did = d.get("d")
                 self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d")
                 # The trip they are on, to put it together with yours. It comes along with their quests.
@@ -380,6 +397,6 @@ class Team:
     def view(self):
         with self.lock:
             now = time.time()
-            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
+            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "color": m.get("c"), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
-            return {"on": bool(self.secret), "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard()}
+            return {"on": bool(self.secret), "color": self.color(), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard()}
