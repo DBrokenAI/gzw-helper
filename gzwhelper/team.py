@@ -164,12 +164,14 @@ class Team:
         if not g or self.path and self.path[-1][3] != g["since"]:       # your map just gave the true spot: that jump is no speed
             self.path = []
         if g:
-            self.path = [p for p in self.path if now - p[0] < .9] + [(now, g["x"], g["y"], g["since"])]
+            a, b = g.get("nudged", (0, 0))          # put right by the compass: no speed either
+            x1, y1 = g["x"] - a, g["y"] - b
+            self.path = [p for p in self.path if now - p[0] < .9] + [(now, x1, y1, g["since"])]
         self.v = (0, 0)
         if g and g.get("moving", 1) and not g["lost"]:
             t, x, y, _ = self.path[0]
             if now - t > .3:
-                self.v = round((g["x"] - x) / (now - t), 4), round((g["y"] - y) / (now - t), 4)
+                self.v = round((x1 - x) / (now - t), 4), round((y1 - y) / (now - t), 4)
         return self.v
 
     def tell(self, extra=None):
@@ -331,6 +333,11 @@ class Team:
         """The open quests of each teammate who is here: [{quest: status}]."""
         with self.lock:
             return [dict(m["q"]) for m in self.mates.values() if time.time() - m["at"] < GONE and m.get("q")]
+
+    def lists(self):
+        """The open quests of each teammate who is here, by who it is: {teammate: {quest: status}}."""
+        with self.lock:
+            return {i: dict(m["q"]) for i, m in sorted(self.mates.items()) if time.time() - m["at"] < GONE and m.get("q")}
 
     def trips(self):
         """The trip each teammate who is here is on: {teammate: route}."""

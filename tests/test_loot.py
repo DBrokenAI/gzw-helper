@@ -127,3 +127,20 @@ def test_a_finished_trip_still_shows_the_way_out():
     assert after[-1]["over"] and all(s["leave"] == after[-1]["out"] for s in after if not s["over"] and not s["walk"])
     assert any(s["leave"] for s in after)
     assert not any(s["leave"] for s in plan(status, been=been, pos={"x": end["x"] + 60, "y": end["y"]}))      # flown home
+
+
+def test_what_is_built_asks_for_nothing_and_crafting_parts_are_kept():
+    s = next(s for s in G["hideout"]["stations"] for l in s["levels"][:1] if any(G["items"][i]["name"] in P.items for i, _ in l["cost"]))
+    part = next(i for i, _ in s["levels"][0]["cost"] if G["items"][i]["name"] in P.items)
+    name, done = G["items"][part]["name"], {t: "done" for t in G["tasks"]}
+    g = dict(G, recipes=[])
+    all_built = {s["id"]: len(s["levels"]) for s in G["hideout"]["stations"]}
+    assert loot.Advice(g, P).about(name, done, {}, {}, {})["do"] == "later"
+    assert loot.Advice(g, P).about(name, done, {}, {}, all_built)["do"] != "later"
+    craft = dict(G, recipes=[{"makes": "Test Kit", "needs": [[part, 2]], "gives": [], "apart": False}])
+    got = loot.Advice(craft, P).about(name, done, {}, {}, all_built)
+    assert got["do"] == "later" and got["why"] == ["Crafts Test Kit"]
+    assert loot.Advice(craft, P).about(name, done, {}, {part: 2}, all_built)["do"] != "later"      # enough for one already
+    apart = dict(G, recipes=[{"makes": "x", "needs": [[part, 1]], "gives": [[part, 3]], "apart": True}])
+    got = loot.Advice(apart, P).about(name, done, {}, {}, all_built)
+    assert got["do"] != "later" and "take it apart" in got["why"][-1]

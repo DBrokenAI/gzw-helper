@@ -8,6 +8,8 @@ import re
 import cv2
 import numpy as np
 
+from .marks import point
+
 W, H = 2560, 1440
 BOTTOM = (1378, 1404, 40, 2520)   # y0, y1, x0, x1
 LEFT = (160, 1376, 38, 76)
@@ -205,6 +207,26 @@ def find_heli(frame, scale):
         return None
     x, y = scale["ax"] * hits[0][0] + scale["bx"], scale["ay"] * hits[0][1] + scale["by"]
     return (round(x, 2), round(y, 2)) if 60 < x < 280 and 80 < y < 200 else None
+
+
+def find_pin(frame, scale):
+    """The place of your own waypoint: a white square with a point below it, and the point stands on the place.
+    None unless exactly one is in sight."""
+    if not scale:
+        return None
+    y0, y1, x0, x1 = MAP_BOX
+    white = (frame[y0:y1, x0:x1].min(axis=2) > 205).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(white, connectivity=4)
+    hits = []
+    for x, y, w, h, area in st[1:n]:
+        tip = 14 <= w <= 23 and 11 <= h <= 34 and area > .55 * w * h and point(white, x, y, w)
+        if tip:
+            px, py = x0 + x + (w - 1) / 2, y0 + y + tip
+            if not any(a < py < b and c < px < d for a, b, c, d in PANELS):
+                hits.append((px, py))
+    if len(hits) != 1:
+        return None
+    return (round(scale["ax"] * hits[0][0] + scale["bx"], 3), round(scale["ay"] * hits[0][1] + scale["by"], 3))
 
 
 AIR = (865, 1360, 84, 410)          # the Faction Air Traffic list

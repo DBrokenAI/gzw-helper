@@ -7,11 +7,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import match, capture, fit, flight, hud, lobby, loot, mapread, progress, questmap, readers, screens
+from . import match, capture, fit, flight, hud, lobby, loot, mapread, marks, progress, questmap, readers, screens
 from .practice import Practice
 from .scan import Scan
 from .track import MOVING, Tracker
 
+
+BODY = 3600             # seconds what you carried stays on your body (patch notes of February 2025)
 
 class Watcher(threading.Thread):
     order = told_order = None                       # the helicopter you ordered
@@ -25,7 +27,10 @@ class Watcher(threading.Thread):
         self.reads = {}
         self.scan = Scan(Path(root) / "data" / "scans")
         self.track, self.practice = Tracker(state.d.get("track")), Practice(Path(root) / "data" / "practice")
-        self._pins_at = self._heading_at = self._slow_at = 0.0
+        self._heading_at = self._slow_at = self._marks_at = 0.0
+        self._lost_walk, self._walk_at, self._faults = 0.0, 0.0, []     # seconds you walked without a compass to read
+        self._open, self._unread = [None, 0.0, False], {"map": 0, "tasks": 0}         # times a menu was open and could not be read
+        self._mark_shot, self._said = None, {}          # the strip above the compass, and the last distance read there
         self._saved, self._misses = 0.0, 0
         self._slow, self._views, self.cap = (0.0, None), [], None
         self.finds = loot.Finds(state, loot.Prices(Path(root) / "data" / "prices.json"), items, guide["loot"] + guide["top_loot"])
@@ -108,10 +113,59 @@ class Watcher(threading.Thread):
                         self.state.save()
                 self.error = None
             except Exception as e:      # keep watching; show the problem in the window
-                self.error = f"{type(e).__name__}: {e}"
+                self.fault(e)
                 self.stop_flag.wait(3)
         if cap:
             cap.stop()
+
+    def fault(self, e):
+        self.error = f"{type(e).__name__}: {e}"
+        self._faults = [t for t in self._faults if time.time() - t < 60][-20:] + [time.time()]
+
+    def health(self):
+        """What the helper cannot read right now, in words, so it never goes wrong without telling you."""
+        out, now = [], time.time()
+        if self.note.startswith(("The game is open, but", "The game's picture is black", "Open your map in the game once, so")):
+            out.append(self.note + ".")
+        if self._lost_walk > 20:
+            out.append("The helper cannot read your compass, so your dot stays behind. Is it visible at the top of your screen? Open your map to set the dot right.")
+        if self._unread["map"] >= 2:
+            out.append("Your map was open, but the helper could not read the numbers along its edge. Zoom in or out a little and keep it open for a moment.")
+        if self._unread["tasks"] >= 2:
+            out.append("Your task list was open, but the helper could not read any quest in it.")
+        if len([t for t in self._faults if now - t < 60]) >= 5:
+            out.append(f"Reading the screen keeps failing ({self.error or 'unknown reason'}). Start the helper again.")
+        return out
+
+    def read_at(self):
+        """When each thing was last read, 0 for never."""
+        d = self.state.d
+        return {"compass": self._heading_at, "marker": self.track.marked, "map": d.get("map_read") or 0, "tasks": d.get("tasks_read") or 0,
+                "locker": self.state.locker_seen() or 0, "hideout": max((s["at"] for s in d["stations"].values()), default=0)}
+
+    def opened(self, tab, now):
+        """Counts menus that were open for a while without anything being read from them."""
+        was, since, ok = self._open
+        if tab == was:
+            return
+        if was in self._unread and (ok or now - since > 5):
+            self._unread[was] = 0 if ok else self._unread[was] + 1
+        self._open = [tab, now, False]
+
+    def body(self):
+        """Where you died last, as long as what you carried can still be there."""
+        b = self.state.d.get("body")
+        return dict(b, left=round(BODY - (time.time() - b["at"]))) if b and time.time() - b["at"] < BODY else None
+
+    def got_body(self):
+        self.state.d["body"] = None
+        self.state.save()
+
+    def fell(self, now):
+        """You were just killed. Only the latest body can be looted, so this one takes the place of an older one."""
+        g, old = self.track.guess(now), self.body()
+        known = g and not g["lost"] and not g.get("flying")
+        self.state.d["body"] = {"x": g["x"] if known else None, "y": g["y"] if known else None, "off": g["off"] if known else None, "at": now, "again": bool(old)}
 
     def leave(self, how):
         """You are out of the raid: the last place says nothing about where you start next."""
@@ -146,6 +200,8 @@ class Watcher(threading.Thread):
                 self._dead_at = now
                 names = lobby.respawn(self.ocr, frame)
                 if names:
+                    if not self._dead and now - self._reborn > 5:
+                        self.fell(now)
                     self._dead = now, names
                     self.order = self.told_order = self._takeoff = None
         elif self._dead:                                # that screen is gone: you are back
@@ -187,6 +243,7 @@ class Watcher(threading.Thread):
         now = now or time.time()
         tab = screens.active_tab(frame)
         self.tab = tab
+        self.opened(tab, now)
         if self._late and tab != "tasks":               # you accepted something and left at once: read that last picture now
             late, self._late = self._late, None
             self.read("tasks", mapread.normalise(late[1]), late[0])
@@ -203,7 +260,9 @@ class Watcher(threading.Thread):
         self._prev = what, small
         same = self._done is not None and self._done[0] == what and self.alike(tab, small, self._done[1])
         if tab == "map" and self._scale and same:
+            self._open[2] = True
             self.fights(mapread.normalise(frame), now)      # a new circle is too small to count as a change
+            self.pinned(mapread.normalise(frame))
             self.steps_on_map(mapread.normalise(frame), now)
             marks = mapread.places(mapread.greens(mapread.normalise(frame))[2], self._scale)       # your squad walking on
             if marks:
@@ -270,7 +329,7 @@ class Watcher(threading.Thread):
                         self._air_shot = at, menu[y0:y1, x0:x1].copy()
                     self._views, self.track.go = [], 0
             except Exception as e:
-                self.error = f"{type(e).__name__}: {e}"
+                self.fault(e)
                 self.stop_flag.wait(1)
 
     def walk(self, frame, now):
@@ -285,23 +344,60 @@ class Watcher(threading.Thread):
         self._views = [v for v in self._views if now - v[0] < .6] + [(now, view)]
         move = hud.motion(old[1], view, now - old[0]) if old else None
         rate = move and round(move[1], 1)
+        if heading is not None or self.away or self._dead or self.track.flight:
+            self._lost_walk = 0.0
+        elif move and move[1] > MOVING and move[3]:
+            self._lost_walk += min(now - self._walk_at, .3)
+        self._walk_at = now
         self.track.step(now, heading, move)
         self.boarding(now, view, heading, move)
         self.scan.see(now, frame, view, heading, rate, self.track.guess())
         if heading is None or loot.prompt_open(frame):
             self._shot = (now, frame, heading is not None)
-        marks = hud.pins(frame, self.fast.row, heading, hud.STEP) if heading is not None else []
-        if marks:
-            self._pins_at = now
+        if heading is not None and now - self._marks_at > .8:
+            self._marks_at, self._mark_shot = now, (now, marks.strip(frame, self.fast.row).copy(), heading)
         if old:
             self.practice.keep(now, old[1], view, frame, dt=round(now - old[0], 3), heading=heading and round(heading, 1),
-                               rate=rate, move=move and [None if v is None else round(v, 2) for v in move], pins=marks)
+                               rate=rate, move=move and [None if v is None else round(v, 2) for v in move])
+
+    def pinned(self, frame):
+        """Your own waypoint on the open map: from then on the distance on your compass says where you are."""
+        spot = mapread.find_pin(frame, self._scale)
+        if spot and spot != self.state.d.get("pin"):
+            self.state.d["pin"] = list(spot)
+            self._said.pop("pin", None)
+
+    def marked(self, ocr, now, img, heading):
+        """The distances above the compass. One reading alone may be a misread digit: the next one has to go with it."""
+        for kind, off, metres in marks.read(ocr, img):
+            before, self._said[kind] = self._said.get(kind), (now, metres)
+            if not before or now - before[0] > 6 or abs(metres - before[1]) > 9 * (now - before[0]) + 4:
+                continue
+            way, sure = marks.bearing(heading, off, hud.STEP) if off is not None else (None, None)
+            if kind == "pin":
+                pin = self.state.d.get("pin")
+                if pin and not self.track.mark(*pin, metres, now, way, sure) and self.track.odd >= 6:
+                    self.state.d["pin"] = None          # moved while the helper could not see it: wait for your map
+            else:
+                near = self.track.fits([(z["x"], z["y"]) for z in self.guide["lz"]], metres)
+                if len(near) == 1:
+                    self.track.mark(*near[0], metres, now, way, sure, 10)
 
     def items_seen(self):
         """Reads names off the screen on its own, so the dot never waits for it."""
         ocr = None
         while not self.stop_flag.wait(.12):
             shot, self._shot = self._shot, None
+            strip, self._mark_shot = self._mark_shot, None
+            if strip and marks.boxes(strip[1]):
+                try:
+                    if ocr is None:
+                        from .ocr import Ocr
+                        ocr = Ocr(threads=1)
+                    self.marked(ocr, *strip)
+                except Exception as e:
+                    self.fault(e)
+                    self.stop_flag.wait(1)
             air, self._air_shot = self._air_shot, None
             full, self._full = self._full, None
             if full:
@@ -311,7 +407,7 @@ class Watcher(threading.Thread):
                         ocr = Ocr(threads=1)
                     self.message(ocr, *full)
                 except Exception as e:
-                    self.error = f"{type(e).__name__}: {e}"
+                    self.fault(e)
                     self.stop_flag.wait(1)
             if air:
                 try:
@@ -320,7 +416,7 @@ class Watcher(threading.Thread):
                         ocr = Ocr(threads=1)
                     self.ordered(ocr, *air)
                 except Exception as e:
-                    self.error = f"{type(e).__name__}: {e}"
+                    self.fault(e)
                     self.stop_flag.wait(1)
             if shot:
                 try:
@@ -329,7 +425,7 @@ class Watcher(threading.Thread):
                         ocr = Ocr(threads=1)
                     self.item_look(ocr, *shot)
                 except Exception as e:
-                    self.error = f"{type(e).__name__}: {e}"
+                    self.fault(e)
                     self.stop_flag.wait(1)
 
     def steps_on_map(self, frame, now):
@@ -529,6 +625,8 @@ class Watcher(threading.Thread):
         if tab == "map":
             r = mapread.read_map(self.ocr, frame)
             self._scale = r["scale"]
+            self._open[2] = self._open[2] or bool(r["scale"])
+            self.pinned(frame)
             self.steps_on_map(frame, now)
             self.panel_on_map(frame, now)
             if r["mates"]:
@@ -538,8 +636,6 @@ class Watcher(threading.Thread):
                 self.practice.note(t=round(now, 2), fix=r["position"], guess=self.track.guess())
                 self.track.fix(*r["position"], now)
                 self.scan.fix(now, r["position"])
-                if now - self._pins_at < 600:
-                    self.practice.map(now, frame)
             flight = None if r["position"] else self.flying(frame, now)
             rows = readers.lines(self.ocr, frame, readers.MAP_TASKS)
             st.see_tasks(readers.read_task_list(rows, self.matcher, st.d["faction"]), now)
@@ -563,6 +659,7 @@ class Watcher(threading.Thread):
             st.see_tasks(found, now)
             if found:                           # a bright line in the game can look like this tab for a moment
                 st.d["tasks_read"] = now
+                self._open[2] = True
             st.see_groups(readers.read_task_groups(rows, *who), {t: v["region"] for t, v in self.guide["tasks"].items()}, now)
             panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who, frame=frame)
             if panel:

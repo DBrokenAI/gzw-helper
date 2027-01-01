@@ -433,6 +433,8 @@ class Planner:
         over = [p for p in self._over(keep, tasks) if not any(dist(p, q) < .8 for q in trip["route"])]
         trip["route"] += over
         trip["order"] = lasting(keep["order"], [p for p in trip["route"] if not p["been"]], [p for p in trip["route"] if p["been"]])
+        seq = {tuple(k): i for i, k in enumerate(trip["order"])}            # done stops keep their number on the page
+        trip["route"].sort(key=lambda p: (p["been"], seq.get((p["x"], p["y"]), 99) if p["been"] else 0))
         gone = [g for s in keep["stops"] for g in s["goals"] if any(g["task"] in p["tasks"] and dist(g, p) < .8 for p in over)]
         if gone:
             trip["gone"] = {"x": gone[0]["x"], "y": gone[0]["y"], "goals": gone}
@@ -650,15 +652,17 @@ class Planner:
         other = {t for m in mates for t, s in m.items() if s == "active" and t in self.g["tasks"]}
         whose = lambda t: "both" if t in common or t in fresh else "you" if t in yours else "mate"
         out, placeless, seen = [], [], []
+        start = [t for t, why in fresh.items() if why is None]          # to accept together, then done on the same walk
         # Each kind on its own, or a quest you still have to accept hides behind one beside it.
-        for kind, part in (("both", {t: s for t, s in common.items() if s == "active"}), ("share", {t: "available" for t, why in fresh.items() if why in (None, "maybe")}), ("mixed", dict.fromkeys(yours | other, "active") if yours and other else {}),
+        for kind, part in (("both", {t: s for t, s in common.items() if s == "active"}), ("share", {t: "available" for t, why in fresh.items() if why in (None, "maybe")}), ("mixed", dict.fromkeys(yours | other, "active") if yours and other else {}), ("mixed+", dict.fromkeys(start, "available") | dict.fromkeys(yours | other, "active") if start and yours and other else {}),
                            ("accept", {t: s for t, s in common.items() if s == "available"})):
-            plan, new = self.plan(part, *rest) if part else {"stops": [], "placeless": []}, []
+            plus, kind = kind == "mixed+", kind.rstrip("+")
+            plan, new = self.plan(part, *rest, both=start if plus else ()) if part else {"stops": [], "placeless": []}, []
             if kind == "both":
                 placeless = plan["placeless"]
             for trip in (t for t in plan["stops"] if not t["over"]):
                 here = {t for p in trip["route"] for t in p["tasks"]}
-                if kind == "mixed" and (not here & yours or not all(here & {t for t, s in m.items() if s == "active"} for m in mates) or here in seen or all(common.get(t) == "active" for t in here)):
+                if kind == "mixed" and (not here & yours or not all(here & {t for t, s in m.items() if s == "active"} for m in mates) or here in seen or plus and not here & set(start) or all(common.get(t) == "active" for t in here)):
                     continue                # no use to one of you, or nearly the same as one above
                 seen.append(here)
                 for s in [trip, *trip["then"]]:
@@ -670,6 +674,25 @@ class Planner:
                 new.sort(key=lambda r: -min(sum(w in ("both", k) for w in r["whose"].values()) for k in ("you", "mate")))
             out += new[:3]
         return {"routes": out, "placeless": placeless, "fresh": fresh}
+
+    def suggest(self, routes, fresh=()):
+        """The routes of `together`, the one that gets you all the most for the walking first. A quest you are all on
+        counts most, then what the one of you who gets less out of it gets. Left out: one whose quests are all on a
+        better one, unless it is a much shorter walk or only has quests you are all on. gain: how many quests for whom, take: still to be accepted."""
+        out = []
+        for r in routes:
+            here = {t for p in r["route"] for t in p["tasks"]}
+            take = {t for t in here if t in r["accept"] or t in fresh}
+            n = {k: sum(r["whose"][t] == k for t in here - take) for k in ("both", "you", "mate")} | {"take": len(take)}
+            cells = sum(p["cells"] for p in r["route"] if not p["been"]) + r["out"]["cells"]
+            rank = (3 * n["both"] + 2 * min(n["you"], n["mate"]) + .5 * abs(n["you"] - n["mate"]) + .7 * n["take"]) / (3 + cells / 10)
+            out.append((r.get("kind") == "join", rank, here, cells, dict(r, gain=n)))
+        out.sort(key=lambda o: o[:2], reverse=True)
+        keep = []
+        for o in out:
+            if not any(o[2] == k[2] or o[2] <= k[2] and o[3] > .6 * k[3] and o[4]["kind"] != "both" for k in keep):
+                keep.append(o)
+        return [o[4] for o in keep]
 
     def join(self, trip, mates, mine, each, pos=None, details={}, outposts={}, now=0, fights=()):
         """The trip you are on and the ones your teammates are on, as one walk in the order that makes it shortest.

@@ -332,3 +332,15 @@ def test_two_pages_at_once_get_every_trip_once(h):
         l = [Thread(target=lambda: out.append(h.view())) for _ in range(6)]
         [x.start() for x in l], [x.join() for x in l]
         assert len(out) == 6 and all(sum(bool(s.get("shared")) for s in v["plan"]["stops"]) == 1 for v in out)
+
+
+def test_every_quest_of_your_teammate_is_on_your_page(h, monkeypatch):
+    """Also one you never saw and one they could accept, never called done because you do not have it."""
+    start(h)
+    new = [t for t in h.guide["tasks"] if t not in h.state.d["tasks"]][:2]
+    his = {new[0]: "active", new[1]: "available", h.ids[0]: "active"}
+    monkeypatch.setattr(h.team, "wants", lambda: his)
+    monkeypatch.setattr(h.team, "each", lambda: [his])
+    monkeypatch.setattr(h.team, "lists", lambda: {"a" * 12: his})
+    v = h.view()
+    assert v["quests"] == {"a" * 12: his} and [v["tasks"][t]["status"] for t in new] == ["theirs"] * 2 and v["tasks"][h.ids[0]]["status"] == "active"

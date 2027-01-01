@@ -207,6 +207,9 @@ class Finds:
         return [dict(f, items=[[i, round(self.p.items[i]["price"]) if i in self.p.items and self.p.items[i]["sell"] else None, self.p.each(i) >= GOOD] for i in f["in"]]) for f in log]
 
 
+TRADERS = {"labrat": "Lab Rat"} | {n: n.title() for n in ("artisan", "gunny", "turncoat", "banshee", "handshake", "vulture")}      # who pays that price
+
+
 class Advice:
     """Keep it, sell it or leave it."""
 
@@ -227,14 +230,25 @@ class Advice:
         if iid and short.get(iid):
             why.append((True, f"Your hideout quest needs {short[iid]} more"))
         elif iid:
-            need = sum(n for u in self.g["upgrades"] if u["level"] >= built.get(u["station"], 0) for i, n in u["needs"] if i == iid)
+            # built: {station: the level you have}. What is built asks for nothing any more.
+            left = [(s["id"], n) for s in self.g["hideout"]["stations"] for l in s["levels"] if l["level"] > built.get(s["id"], 0) for i, n in l["cost"] if i == iid]
+            need = sum(n for _, n in left)
             if need > have.get(iid, 0):
-                later.append((False, f"Hideout upgrades use {need} in all, you have {have.get(iid, 0)}"))
+                sure = all(s in built for s, _ in left)
+                later.append((False, f"Hideout upgrades {'still use' if sure else 'use up to'} {need}, you have {have.get(iid, 0)}"))
+        uses = [(n, r) for r in self.g.get("recipes", ()) for i, n in r["needs"] if i == iid]
+        craft = [(n, r["makes"]) for n, r in uses if not r["apart"]]
+        if craft and have.get(iid, 0) < max(n for n, _ in craft):
+            later.append((False, "Crafts " + (", " if len(craft) > 2 else " and ").join(m for _, m in craft[:2]) + (f" and {len(craft) - 2} more" if len(craft) > 2 else "")))
+        apart = next((r for _, r in uses if r["apart"]), None)
         item = self.p.items.get(name)
         if item and item["type"] == "keys":
             why.append((True, "A key"))
         money = item["price"] if item and item["sell"] else 0
         each = self.p.each(name)
-        later.sort(reverse=True)
+        later.sort(key=lambda w: not w[0])
         do = "keep" if why else "later" if later else "sell" if each >= GOOD else "small" if money else "none"
-        return {"name": name, "do": do, "why": [w[1] for w in (why or later)[:2]], "price": round(money), "slots": item["slots"] if item else None, "good": each >= GOOD}
+        says = [w[1] for w in (why or later)[:2]]
+        if apart and len(says) < 2:
+            says.append("Or take it apart in your hideout: " + ", ".join(f"{n} × {self.g['items'][i]['name']}" for i, n in apart["gives"][:3]))
+        return {"name": name, "do": do, "why": says, "to": TRADERS.get(item["to"]) if money else None, "price": round(money), "slots": item["slots"] if item else None, "good": each >= GOOD}

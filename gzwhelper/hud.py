@@ -65,24 +65,6 @@ def _line(ocr, img):
     return float((slope * W / 2 + at0) % 360), float(slope), float(np.mean(y))
 
 
-def pins(frame, row, heading, slope):
-    """Bearings of the numbered pins on the compass: small white boxes with a
-    dark number inside. The plain white pointer in the middle has no number."""
-    y0, y1, x0, x1 = row - 64, row - 22, X0, X1        # they sit just above the scale
-    white = (frame[y0:y1, x0:x1].min(axis=2) > 225).astype(np.uint8)
-    n, lab, st, _ = cv2.connectedComponentsWithStats(white)
-    out = []
-    for i in range(1, n):
-        x, y, w, h, area = st[i]
-        if 11 <= w <= 26 and 11 <= h <= 34 and area > .4 * w * h:
-            box = lab[y:y + min(h, w), x:x + w] == i
-            edge = np.concatenate([box[1], box[:, 1], box[:, -2]]).mean()
-            inside = 1 - box[3:-3, 3:-3].mean()
-            if edge > .75 and .08 < inside < .7:
-                out.append(round(float(heading + (x0 + x + w / 2 - W / 2) * slope) % 360, 1))
-    return out
-
-
 def small(frame):
     return cv2.cvtColor(cv2.resize(frame, (640, 360), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
 

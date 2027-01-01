@@ -38,11 +38,6 @@ class Practice:
         self._save(name + ".jpg", np.vstack([cv2.cvtColor(np.hstack([a, b]), cv2.COLOR_GRAY2BGR), bar]), 72)
         self.note(t=round(now, 2), pic=name, **row)
 
-    def map(self, now, frame):
-        """The map itself, while numbered pins were on the compass."""
-        if self.on and len(list(self.dir.glob("map_*.jpg"))) < 12:
-            self._save(f"map_{int(now)}.jpg", frame, 88)
-
     def _save(self, name, img, q):
         data = cv2.imencode(".jpg", img, [1, q])[1].tobytes()
         (self.dir / name).write_bytes(data)

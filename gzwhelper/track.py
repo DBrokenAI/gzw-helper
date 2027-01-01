@@ -1,13 +1,16 @@
 """Guesses where you are between two looks at your map.
 
 The compass says where you look, the moving scene says which way and how fast
-you go, and every time you open the map the true position replaces the guess
-and teaches the helper how you move (learn.py)."""
+you go. The distance the compass shows to your pin or landing zone pulls the guess
+back to where you are (mark), and every time you open the map the true position
+replaces it. Both teach the helper how you move (learn.py)."""
 from collections import Counter
-from math import floor, hypot, log
+from math import atan2, degrees, floor, hypot, log, radians
 from statistics import median
 from threading import RLock
 from time import time
+
+import numpy as np
 
 from . import learn
 from .learn import PACE, RUN, WALK  # noqa: F401
@@ -17,6 +20,8 @@ LINE = log(7)                       # the ground goes by faster than this when y
 MOVING = 6                          # pixels a second the scene shifts when you walk
 CRUISE, BRAKE = 45.0, 15.0         # a helicopter's metres a second, and the seconds it slows down at the end; from a recorded flight
 COAST = 10                          # seconds you may be carried on the way you were going when the picture says nothing
+PATCHY = .5                         # m² a metre of walking adds by chance: 7 m after 100 m
+PACE_DRIFT, TURN_DRIFT = .05 ** 2 / 100, .05 ** 2 / 100      # how fast the share your steps are off by, and their direction, change
 TRUST = 150.0 ** 2                  # how many metres it takes to outweigh those speeds
 
 
@@ -32,7 +37,8 @@ class Tracker:
         if saved.get("v") != 2:                         # learned by the older way of measuring: start over
             saved = {}
         self.d = {"v": 2, "num": 0.0, "den": 0.0, "checks": [], "legs": [], "model": None, "score": None} | saved
-        self.fixed, self.lock, self.extra, self.landed = None, RLock(), 0, None
+        self.fixed, self.lock, self.extra, self.landed, self.taught = None, RLock(), 0, None, 0
+        self.nudged = 0.0, 0.0                  # how far the compass has moved the guess, in cells: that is no walking
         self.clear()
         if here and 0 <= time() - here[2] < 180:        # restarted a moment ago: carry on from there
             self.fixed, self.extra = tuple(here[:3]), here[3] + 20
@@ -40,6 +46,9 @@ class Tracker:
 
     def clear(self):
         self.bins, self.blind = {}, 0.0         # seconds moved each way, by how fast the ground went by
+        self.leg = None                         # the walk since the last sure place, kept apart to learn from
+        self.cov, self.odd, self.marked = None, 0, 0.0      # how sure the start is, readings that do not fit, last one that did
+        self.bias = 0.0, 0.0                    # how far off your steps are right now: pace (share) and direction (radians)
         self.course = None
         self.heading = self.last = self.flight = None
         self.looks, self.ground, self.way, self.go = [], [], 0, 0
@@ -78,8 +87,10 @@ class Tracker:
         self.looks = [k for k in self.looks if now - k[0] < 1.6]
         if dt > 3 or self.heading is None or now - self.seen > 6 or not self.looks:
             if self.course and now - self.course[0] < COAST:        # walking on, if your walks show that helps
-                learn.add(self.bins, "c", min(dt, COAST), *self.course[1:])
+                self._add("c", min(dt, COAST), *self.course[1:])
             self.blind, self.go = self.blind + dt, 0        # nothing to go by: don't make up a direction
+            if self.leg:
+                self.leg["blind"] += dt
             return
         self.go = int(median(k[2] for k in self.looks) > MOVING)       # one odd look changes nothing
         if not self.go:
@@ -90,7 +101,134 @@ class Tracker:
         if votes:
             self.way = votes.most_common(1)[0][0]
         self.course = now, self.heading + self.way, self.heading
-        learn.add(self.bins, self.rate(now), dt, *self.course[1:])
+        self._add(self.rate(now), dt, *self.course[1:])
+
+    def _add(self, *what):
+        learn.add(self.bins, *what)
+        if self.leg:
+            learn.add(self.leg["bins"], *what)
+
+    def _start(self, x, y, now):
+        self.leg = {"from": (x, y, now), "bins": {}, "blind": 0.0}
+
+    def _ahead(self):
+        """Where you are now and how sure that is: (metres east and north, covariance of [east, north, pace, turn]).
+        pace and turn are how far off your steps are right now, as a share and in radians: they last a while, so
+        what one reading shows about them also helps the next hundred metres."""
+        a, m = learn.went(self.how, self.bins)
+        s, turn = self.bias
+        e = a * np.exp(-1j * turn)
+        d, off = e * (1 + s), self._share() / 1.3
+        P = np.diag([((self.extra + 8) / 1.3) ** 2] * 2 + [off ** 2, (.5 * off) ** 2]) if self.cov is None else self.cov
+        F = np.eye(4)
+        F[:2, 2], F[:2, 3] = (e.real, e.imag), (d.imag, -d.real)
+        Q = np.diag([.5 + PATCHY * m + 4 * min(self.blind, 120) ** 2] * 2 + [PACE_DRIFT * m, TURN_DRIFT * m])
+        return np.array([self.fixed[0] * CELL + d.real, self.fixed[1] * CELL + d.imag]), F @ P @ F.T + Q
+
+    def mark(self, x, y, metres, now, way=None, sure=None, loose=5):
+        """The compass says how far it is to something at x, y, and, while it is in sight, which way it lies
+        (degrees, and how sure those are). Pulls the guess to where both agree, as far as the guess is unsure.
+        False when it cannot be true. loose: how exact the place of that thing is, in metres."""
+        with self.lock:
+            if not self.fixed or self.flight or metres < 15:
+                return False
+            p, C = self._ahead()
+            goal = np.array([x, y]) * CELL
+            z0 = np.array([*p, *self.bias])
+            z = z0.copy()
+            for _ in range(4):                          # the circle bends: look again from the new place
+                v = goal - z[:2]
+                r = max(hypot(*v), 1.0)
+                H, miss, R = [[*(-v / r), 0, 0]], [metres - r], [loose ** 2 + 4]
+                if way is not None:
+                    H.append([-v[1] / r ** 2, v[0] / r ** 2, 0, 0])
+                    miss.append(radians((way - degrees(atan2(v[0], v[1])) + 180) % 360 - 180))
+                    R.append(radians(sure) ** 2 + (loose / r) ** 2)
+                H, R = np.array(H), np.diag(R)
+                K = C @ H.T @ np.linalg.inv(H @ C @ H.T + R)
+                z = z0 + K @ (np.array(miss) + H @ (z - z0))
+            D = (np.eye(4) - K @ H) @ C
+            far = max(hypot(*(goal - p)), 1.0)
+            u = (goal - p) / far
+            if (metres - far) ** 2 > 12 * (u @ C[:2, :2] @ u + R[0, 0]) or hypot(*(z - z0)[:2]) ** 2 > 16 * np.trace(C[:2, :2]):
+                self.odd += 1
+                return False
+            self._settle(z, D)
+            off, t0, blind = self._off(D), self.fixed[2], self.blind
+            self.odd, self.bins, self.extra, self.marked = 0, {}, 0, now
+            self.blind = 0.0 if off < 30 else min(blind, 30.0)
+            x, y = z[:2] / CELL
+            self.fixed = float(x), float(y), t0          # the time stays that of your last map check: nothing jumped
+            self.nudged = tuple(round(a + float(b) / CELL, 4) for a, b in zip(self.nudged, z[:2] - p))
+            new = off < 16 and self._walked(float(x), float(y), now)
+            if off < 16 and not self.leg:
+                self._start(float(x), float(y), now)
+            legs, had = self.d["legs"], self.d["model"]
+        if new:
+            self._learn(legs, had)
+        return True
+
+    def fits(self, places, metres, loose=10):
+        """Which of these places can be that far away: [(x, y)]."""
+        with self.lock:
+            if not self.fixed or self.flight:
+                return []
+            p, C = self._ahead()
+            out = []
+            for x, y in places:
+                v = np.array([x, y]) * CELL - p
+                r = max(hypot(*v), 1.0)
+                if (metres - r) ** 2 < 9 * (v @ C[:2, :2] @ v / r ** 2 + loose ** 2):
+                    out.append((x, y))
+            return out
+
+    def _settle(self, z, D):
+        self.cov = (D + D.T) / 2
+        self.bias = float(np.clip(z[2], -.4, .5)), float(np.clip(z[3], -.5, .5))
+
+    @staticmethod
+    def _off(C):
+        return 1.3 * float(np.sqrt(np.linalg.eigvalsh(C[:2, :2])[-1]))
+
+    def _share(self):
+        """How far off the steps alone were for you, nearly always, as a share of the way."""
+        past = sorted((c[3] if len(c) > 3 else c[0]) / max(c[1], 50) for c in self.d["checks"])
+        return min(max(past[int(.8 * (len(past) - 1))], .08), .6) if len(past) >= 4 else .2
+
+    def _walked(self, x, y, now):
+        """You are surely here: keep the walk since the last sure place, if it teaches anything."""
+        if not self.leg:
+            return False
+        (x0, y0, t0), bins = self.leg["from"], self.leg["bins"]
+        dx, dy, took = (x - x0) * CELL, (y - y0) * CELL, now - t0
+        real = hypot(dx, dy)
+        if real < 90 or took < 20 or self.leg["blind"] > .3 * took or real > 8 * took or sum(b[4] for b in bins.values()) < 10:
+            return False
+        self._keep(dx, dy, now)
+        self._pull(dx, dy, learn.went(learn.PLAIN, bins)[0])
+        self._start(x, y, now)
+        new = now - self.taught > 60
+        if new:
+            self.taught = now
+        return new
+
+    def _keep(self, dx, dy, now):
+        leg = {"at": round(now), "to": [round(dx, 1), round(dy, 1)], "bins": {k: [round(v, 2) for v in b] for k, b in self.leg["bins"].items()}}
+        self.d["legs"] = (self.d["legs"] + [leg])[-learn.KEEP:]
+
+    def _pull(self, dx, dy, at):
+        """Your own speed, from one walk whose two ends are sure."""
+        real, size = hypot(dx, dy), abs(at)
+        if real > 60 and size > 40:
+            pull = (dx * at.real + dy * at.imag) / size ** 2
+            if .6 < pull < 1.7 and (dx * at.real + dy * at.imag) / (real * size) > .85:
+                self.d["num"] = .8 * self.d["num"] + pull * size ** 2
+                self.d["den"] = .8 * self.d["den"] + size ** 2
+
+    def _learn(self, legs, had):
+        model, plain, mine = learn.learn(legs, had)
+        with self.lock:
+            self.d["model"], self.d["score"] = model, plain and [plain, mine]
 
     def rate(self, now):
         """How fast the ground goes by, in steps around the line between walking and running."""
@@ -103,32 +241,26 @@ class Tracker:
             new = self._fix(x, y, now)
             legs, had = self.d["legs"], self.d["model"]
         if new:                             # outside the lock, so the dot keeps moving
-            model, plain, mine = learn.learn(legs, had)
-            with self.lock:
-                self.d["model"], self.d["score"] = model, plain and [plain, mine]
+            self._learn(legs, had)
 
     def _fix(self, x, y, now):
         new = False
-        if self.fixed and not self.extra:
-            x0, y0, t0 = self.fixed
-            dx, dy = (x - x0) * CELL, (y - y0) * CELL
-            at = learn.went(learn.PLAIN, self.bins)[0]
-            real, size, took = hypot(dx, dy), abs(at), now - t0
-            if real > 40 and sum(b[4] for b in self.bins.values()) > 10 and real < 8 * took and self.blind < .5 * took:
-                leg = {"at": round(now), "to": [round(dx, 1), round(dy, 1)], "bins": {k: [round(v, 2) for v in b] for k, b in self.bins.items()}}
-                self.d["legs"], new = (self.d["legs"] + [leg])[-learn.KEEP:], True
+        if self.fixed and self.leg:
+            (x0, y0, t0), bins, blind = self.leg["from"], self.leg["bins"], self.leg["blind"]
+            dx, dy, took = (x - x0) * CELL, (y - y0) * CELL, now - t0
+            real, (alone, far) = hypot(dx, dy), learn.went(self.how, bins)
+            if real > 40 and sum(b[4] for b in bins.values()) > 10 and real < 8 * took and blind < .5 * took:
+                self._keep(dx, dy, now)
+                new = True
             # Flights, respawns and mostly unseen walks teach nothing.
-            if self.walked > 40 and real < 8 * (now - t0) and self.blind < .3 * (now - t0):
+            if far > 40 and real < 8 * took and blind < .3 * took:
                 g = self.guess()
                 off = hypot(g["x"] - x, g["y"] - y) * CELL
-                self.d["checks"] = (self.d["checks"] + [[round(off), g["walked"], round(now)]])[-20:]
-                if real > 60 and size > 40:
-                    pull = (dx * at.real + dy * at.imag) / size ** 2
-                    if .6 < pull < 1.7 and (dx * at.real + dy * at.imag) / (real * size) > .85:
-                        self.d["num"] = .8 * self.d["num"] + pull * size ** 2
-                        self.d["den"] = .8 * self.d["den"] + size ** 2
-        self.clear()
+                self.d["checks"] = (self.d["checks"] + [[round(off), round(far), round(now), round(abs(complex(dx, dy) - alone))]])[-20:]     # the last: by your steps alone
+                self._pull(dx, dy, learn.went(learn.PLAIN, bins)[0])
+        self.clear()                    # what was off on the last walk says nothing about the next one: tried on 80 walks
         self.fixed, self.extra = (x, y, now), 0
+        self._start(x, y, now)
         return new
 
     def fly(self, x, y, now, left, to, guess=False):
@@ -199,12 +331,7 @@ class Tracker:
     def _guess(self):
         if not self.fixed:
             return None
-        x, y, t = self.fixed
-        at, m = learn.went(self.how, self.bins)
-        share = .2
-        past = sorted(c[0] / max(c[1], 50) for c in self.d["checks"])
-        if len(past) >= 4:                  # how far off it really was for you, nearly always
-            share = min(max(past[int(.8 * (len(past) - 1))], .08), .6)
-        return {"x": round(x + at.real / CELL, 4), "y": round(y + at.imag / CELL, 4),
-                "off": round(self.extra + 8 + share * m + 2 * min(self.blind, 120)), "walked": round(m), "since": t,
-                "heading": None if self.heading is None else round(self.heading, 1), "lost": self.blind > 60}
+        (x, y), C = self._ahead()
+        return {"x": round(float(x) / CELL, 4), "y": round(float(y) / CELL, 4),
+                "off": round(self._off(C) + (0 if self.cov is None else 2)), "walked": round(self.walked), "since": self.fixed[2],
+                "heading": None if self.heading is None else round(self.heading, 1), "lost": self.blind > 60, "nudged": self.nudged, "mark": round(time() - self.marked) if self.marked else None}

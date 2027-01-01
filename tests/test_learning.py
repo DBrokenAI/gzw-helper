@@ -165,6 +165,7 @@ def test_an_accept_right_before_you_leave_is_not_missed(tmp_path):
     w = Watcher.__new__(Watcher)
     st = State(tmp_path / "s.json")
     w.state, w.reads, w._prev, w._done, w._scale, w._late, w._wait_until, w._heading_at, w.track = st, {}, None, None, None, None, 0.0, 0.0, Tracker()
+    w._open, w._unread = [None, 0.0, False], {"map": 0, "tasks": 0}
     read = []
     w.read = lambda tab, frame, now: read.append((tab, int(frame[0, 0, 0])))
     before = cv2.imread(str(ROOT / "data/fixtures/tasks2.png"))

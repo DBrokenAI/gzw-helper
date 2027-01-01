@@ -36,7 +36,7 @@ class Fake:
 def home(tmp_path):
     (tmp_path / "data").mkdir()
     f = tmp_path / "data" / "guide.json"
-    f.write_text(json.dumps({"built": "a", "form": 2, "loot_build": "one", "tasks": {}}))
+    f.write_text(json.dumps({"built": "a", "form": FORM, "loot_build": "one", "tasks": {}}))
     return f
 
 
@@ -54,7 +54,7 @@ def checker(tmp_path, handle, build, new, monkeypatch):
 def test_new_data_is_taken_into_use_once_a_day(tmp_path, monkeypatch):
     home(tmp_path)
     h = Fake()
-    u, calls = checker(tmp_path, h, "two", {"form": 2, "built": "b", "loot_build": "two", "tasks": {"x": 1}}, monkeypatch)
+    u, calls = checker(tmp_path, h, "two", {"form": FORM, "built": "b", "loot_build": "two", "tasks": {"x": 1}}, monkeypatch)
     now = time.time()
     assert u.look(now) and h.n == 1
     assert not u.look(now + 3600) and len(calls) == 1               # not again the same day
@@ -174,7 +174,7 @@ def test_quests_travel_only_inside_the_team(tmp_path):
 def test_data_from_before_the_marks_is_built_again_at_once(tmp_path, monkeypatch):
     f = home(tmp_path)
     f.write_text(json.dumps({"built": "a", "loot_build": "one", "tasks": {}}))
-    u, calls = checker(tmp_path, Fake(), "one", {"form": 2, "built": "b", "loot_build": "one", "tasks": {"x": 1}}, monkeypatch)
+    u, calls = checker(tmp_path, Fake(), "one", {"form": FORM, "built": "b", "loot_build": "one", "tasks": {"x": 1}}, monkeypatch)
     u.d["checked"] = u.d["full"] = time.time()
     assert u.look() and len(calls) == 1
     assert not u.look() and len(calls) == 1
@@ -265,3 +265,18 @@ def test_a_failure_counts_when_the_map_let_go_of_it_first(tmp_path):
     s.see_tasks({"a": "failed", "b": "active"}, 1200)
     s.see_tasks({"a": "failed"}, 5000)
     assert s.losses()["a"][0] == 1 and s.losses()["b"] == [0, 1]
+
+
+def test_suggested_routes_put_the_most_for_all_of_you_first():
+    p = Planner(G)
+    a, b, c, d = [t for t in spots("Tiger Bay", 30) if not p.unshared(t)][:4]
+    mine, his = {a: "active", b: "active", d: "available"}, {a: "active", c: "active", d: "available"}
+    got = p.together(mine, [his], None, {})
+    l = p.suggest(got["routes"], got["fresh"])
+    on = lambda r: {t for q in r["route"] for t in q["tasks"]}
+    assert l and l[0]["gain"]["both"] == 1 and len(l) <= len(got["routes"])
+    assert all(sum(r["gain"].values()) == len(on(r)) for r in l)
+    assert any(d in on(r) and r["gain"]["take"] and r["kind"] == "mixed" for r in l)           # the one you could take together is on the way
+    other = p.together(his, [mine], None, {})
+    other = p.suggest(other["routes"], other["fresh"])
+    assert [(on(r), r["gain"]["both"], r["gain"]["you"], r["gain"]["mate"]) for r in other] == [(on(r), r["gain"]["both"], r["gain"]["mate"], r["gain"]["you"]) for r in l]

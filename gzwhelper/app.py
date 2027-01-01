@@ -32,7 +32,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.17"
+VERSION = "1.18"
 
 
 class Helper:
@@ -180,6 +180,7 @@ class Helper:
                 yours = on
             if yours and going and (one := self.planner.join(yours, list(going.values()), mine, self.team.each(), pos, details, outposts, time.time(), now)):
                 same["routes"].insert(0, one)
+            same["routes"] = self.planner.suggest(same["routes"], same["fresh"])
             both = next((t for t in same["routes"] if t["kind"] in ("join", "both", "mixed")), None) or wants and self.planner.team(mine, wants, *rest)
             if both:
                 self.plan["stops"].insert(0, both)
@@ -195,13 +196,15 @@ class Helper:
         used |= {t for s in [*plan["stops"], *plan["together"]["routes"]] for u in [s, *s["then"]] for t in u.get("theirs") or ()} | set(plan["together"]["fresh"])
         used |= {t for s in [*plan["stops"], *plan["together"]["routes"]] for p in s["route"] for t in p["tasks"]}         # finished ones on your route too
         used |= {t for r in (st.d.get("trip"), theirs) for s in (r or {}).get("skip", ()) for t in s["tasks"]} | {q["task"] for q in self.near} | extra | {t for s in plan["stops"] for u in [s, *s["then"]] for t in u.get("theirs") or ()}
+        used |= set(wants) & set(g["tasks"])            # every quest of theirs has a name on your page
         items = {i for t in used for i in g["tasks"][t]["items"]} | set(have)
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "whose": self.team.whose(), "going": going, "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
+            "health": w.health(), "read_at": w.read_at(), "body": w.body(),
+            "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "whose": self.team.whose(), "quests": self.team.lists(), "going": going, "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
             "position": pos, "guess": pos and w.track.guess(), "away": w.away, "base": st.d["places"].get("base"), "order": self.order(), "steps": {t: {k: dict(v) for k, v in s.items()} for t, s in list(st.d["steps"].items())}, "left": st.d.get("left"), "tasks_read": st.d.get("tasks_read"), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
-            "tasks": {t: dict(self.task(t, tasks.get(t) or ("theirs" if t in extra | mates else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
+            "tasks": {t: dict(self.task(t, tasks.get(t) or ("theirs" if t in extra | mates | set(wants) else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
             "keys": {k: g["keys"][k] for s in [*plan["stops"], *plan["together"]["routes"], *plan["offers"]] for k in s["keys"]},
             "lz_team": self.team.unlocked(), "undo": len(self.before), "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
@@ -495,7 +498,7 @@ class Helper:
             for u in (self.plan or {"shopping": []})["shopping"]:
                 for p in u["parts"]:
                     short[p["id"]] = short.get(p["id"], 0) + p["need"] - p["have"]
-            self.keys = (look["name"], self.plan_key), self.advice.about(look["name"], tasks, short, st.stock())
+            self.keys = (look["name"], self.plan_key), self.advice.about(look["name"], tasks, short, st.stock(), {k: v["next"] - 1 for k, v in st.d["stations"].items()})
         return self.keys[1]
 
     def task(self, tid, status, at, extra):
@@ -656,7 +659,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/body", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
@@ -698,6 +701,9 @@ def handler(helper, port=PORT):
                     return self.send(b"{}", "application/json")
                 if self.path == "/undo":
                     helper.undo()
+                    return self.send(b"{}", "application/json")
+                if self.path == "/body":
+                    helper.watcher.got_body()
                     return self.send(b"{}", "application/json")
                 if self.path == "/step":
                     h = {"task": d["task"], "text": str(d["text"])[:400]}

@@ -31,14 +31,6 @@ def test_compass_is_right_or_silent(ocr):
     assert all(hud.Compass(ocr).read(pic(n)) is None for n in (3, 4, 11, 13, 14))
 
 
-def test_numbered_pins(ocr):
-    for n, want in {2: [], 6: [], 7: [15], 9: [], 12: [60]}.items():
-        c = hud.Compass(ocr)
-        got = c.read(pic(n))
-        got = hud.pins(pic(n), c.row, *got)
-        assert len(got) == len(want) and all(abs(a - b) < 2 for a, b in zip(got, want)), (n, got)
-
-
 def step(g, v, dt=.2, yaw=0, wind=0):
     rng = np.random.default_rng(0)
     yy, xx = np.mgrid[0:360, 0:640].astype(np.float32)

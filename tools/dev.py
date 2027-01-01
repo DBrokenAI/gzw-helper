@@ -62,7 +62,10 @@ def watch(window, run):
             if code() != old or run[-1].poll() is not None:
                 time.sleep(.5)
                 old = code()
-                run[-1].kill()
+                for p in run:
+                    p.kill()
+                if (HOME / "mate").exists():
+                    run.append(serve(HOME / "mate", PORT + 1))
                 run.append(serve())
                 window.evaluate_js("location.reload()")
                 time.sleep(1)

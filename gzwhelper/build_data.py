@@ -29,7 +29,7 @@ TOWNS = {"Sawmill": (139.3, 144.7), "Fort Narith": (143.1, 130.8), "Nam Thaven":
          "Tiger Bay": (198.3, 130.1), "Blue Lagoon": (203.2, 117.3), "Pha Lang Airfield": (182.7, 158.7), "YBL1": (142.5, 122.2),
          "Ground Zero": (168.4, 142.3)}
 KINDS = {"firearms": "weapons", "gear": "gear", "valuables": "valuables", "medical": "medical", "ammo": "ammo"}
-FORM = 2          # raise when guide.json changes shape, so every PC builds it again
+FORM = 3          # raise when guide.json changes shape, so every PC builds it again
 BESIDE = 6        # metres from a locked door that count as "behind it"
 WORTH = {"weapons": 3, "gear": 3, "valuables": 2, "medical": 1, "ammo": 1}
 
@@ -408,6 +408,11 @@ def build(raw, z):
                              "needs": [[m["itemId"], m["quantity"]] for m in lv.get("materials") or []],
                              "requirements": lv.get("requirements") or []})
 
+    # What the hideout makes of things, so a part is not called junk while something is built from it.
+    recipes = [{"makes": r["name"], "needs": [[i["itemId"], i["quantity"]] for i in r.get("inputs") or [] if i["itemId"] in items],
+                "gives": [[i["itemId"], i["quantity"]] for i in r.get("outputs") or [] if i["itemId"] in items], "apart": r.get("type") == "dismantle"}
+               for r in hide_t.get("recipes") or []]
+
     loot = [dict(place(p), box=p["containerName"], items=p.get("relatedGuideIds") or []) for p in loot_t["points"]]
     known = [{"x": p["x"], "y": p["y"], "item": p["itemId"], "area": p.get("area") or ""} for p in spots_t["points"]
              if p.get("itemId") and p.get("x") is not None]
@@ -430,7 +435,7 @@ def build(raw, z):
     return {
         "form": FORM, "built": time.strftime("%Y-%m-%d"), "source": BASE,
         "game_version": tasks_t.get("liveVersion") or "", "checked": (tasks_t.get("reviewedAt") or "")[:10],
-        "tasks": tasks, "items": items, "keys": keys, "upgrades": upgrades, "loot": loot, "item_spots": known,
+        "tasks": tasks, "items": items, "keys": keys, "upgrades": upgrades, "recipes": recipes, "loot": loot, "item_spots": known,
         "lz": [dict(cell(p["px"], p["py"]), name=p["name"]) for p in z["landing_zones"]],
         "regions": regions,
         "top_loot": best, "doors": doors, "key_guide": key_guide, "photos": photos(raw), "boxes": containers(z), "hideout": hideout,
