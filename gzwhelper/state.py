@@ -96,7 +96,7 @@ class State:
 
     def _losses(self, before, found, now):
         """Which tasks failed while you were on them, and which came through it."""
-        lost = [t for t, s in found.items() if s == "failed" and before.get(t) == "active"]
+        lost = [t for t, s in found.items() if s == "failed" and before.get(t) in ("active", "off")]       # your map lets go of it before the list says why
         kept = [t for t, s in found.items() if s == "active" and before.get(t) == "active"]
         log = self.d.setdefault("losses", [])
         last = log[-1] if log and now - log[-1]["at"] < 120 else None       # the list is read in parts while you scroll

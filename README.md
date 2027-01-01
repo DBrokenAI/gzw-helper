@@ -12,7 +12,7 @@ Windows 10 or 11, with the game set to English. Any screen size or shape, full s
 3. The first start gets the map and quest data by itself, which takes about a minute
 
 It starts empty and learns that player's progress from their own screen. Its data is in `%LOCALAPPDATA%\GrayZoneHelper\data`; to take progress along, copy `state.json` there while the helper is closed.
-From 1.7 on the .exe updates itself: it looks for a new release every hour, fetches it, checks it against GitHub's checksum and swaps it in the next time the helper opens, or at once with Restart now. Progress stays.
+From 1.7 on the .exe updates itself: it looks for a new release every minute (a few kilobytes), fetches it, at full speed when the game is closed and at 4 MB a second at most while you play, checks it against GitHub's checksum and swaps it in the next time the helper opens, or at once with Restart now. Progress stays.
 
 To build the .exe: `.venv\Scripts\python.exe -m pip install pyinstaller==6.22.3`, then `.venv\Scripts\python.exe -m PyInstaller tools/helper.spec --noconfirm`.
 To run from source instead: install Python 3.12, then `setup.cmd`.
@@ -37,7 +37,7 @@ Press Discord screen, open the stream in Discord, press Pop Out on it, then Choo
 
 ## Staying up to date
 
-A few times a day the helper asks GitHub whether a new version is out and, once a day, whether the public map data comes from a newer game build. New data is fetched and taken into use by itself while you stand still. Bad or incomplete data is put back.
+Once a minute the helper asks GitHub for the number of the newest version and, once a day, whether the public map data comes from a newer game build. New data is fetched and taken into use by itself while you stand still. Bad or incomplete data is put back.
 
 ## How it works
 

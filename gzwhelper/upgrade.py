@@ -17,7 +17,12 @@ from .paths import FROZEN, HOME
 
 FILES = "https://github.com/DBrokenAI/gzw-helper/releases/download/"
 ME = Path(sys.executable)
-SPEED = 4e6                     # bytes a second at most, so the game keeps its connection
+SPEED = 4e6                     # bytes a second at most while the game is open, so it keeps its connection
+
+
+def playing():
+    from .capture import find_game_window
+    return bool(find_game_window())
 
 
 def numbers(version):
@@ -40,7 +45,7 @@ class Upgrade:
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
-    def fetch(self, version, asset, get=None, runs=None):
+    def fetch(self, version, asset, get=None, runs=None, playing=playing):
         """asset: what GitHub says about the file. True when it is ready."""
         have = self.ready()
         if not self.on or have and have["version"] == version:
@@ -54,7 +59,7 @@ class Upgrade:
             get = lambda u: requests.get(u, headers=UA, timeout=30, stream=True)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.note.unlink(missing_ok=True)
-        part, sha, n, t = self.dir / "part.exe", hashlib.sha256(), 0, time.time()
+        part, sha, n, t, slow, seen = self.dir / "part.exe", hashlib.sha256(), 0, time.time(), playing(), time.time()
         try:
             with get(url) as r, open(part, "wb") as f:
                 r.raise_for_status()
@@ -63,7 +68,12 @@ class Upgrade:
                     n += len(block)
                     if n > size:
                         break
-                    time.sleep(max(0, n / SPEED - (time.time() - t)))
+                    now = time.time()
+                    if now - seen > 1:              # you may open the game meanwhile
+                        slow, seen = playing(), now
+                    if slow:
+                        time.sleep(max(0, len(block) / SPEED - (now - t)))
+                    t = time.time()
             if n != size or "sha256:" + sha.hexdigest() != digest:
                 raise ValueError("the file did not arrive whole")
             if not (runs or self.runs)(part):

@@ -4,6 +4,7 @@ import hashlib
 import pytest
 
 from gzwhelper import upgrade
+from gzwhelper.updates import Updates
 from gzwhelper.upgrade import FILES, Upgrade
 
 NEW = b"new version " * 100000
@@ -69,3 +70,61 @@ def test_a_failed_swap_leaves_the_old_one(up, monkeypatch):
 def test_running_from_source_never_swaps(tmp_path):
     u = Upgrade("1.7", tmp_path / "python.exe", tmp_path, False)
     assert not u.fetch("1.8", asset(), lambda u: 1 / 0) and not u.install()
+
+
+def test_full_speed_only_while_the_game_is_closed(up, monkeypatch):
+    naps, clock = [], [0.0]
+    monkeypatch.setattr(upgrade.time, "time", lambda: clock[0])
+    monkeypatch.setattr(upgrade.time, "sleep", lambda s: (naps.append(s), clock.__setitem__(0, clock[0] + s)))
+    assert up.fetch("1.8", asset(), lambda u: Web(NEW), lambda p: True, lambda: False) and not naps
+    assert up.fetch("1.9", asset(), lambda u: Web(NEW), lambda p: True, lambda: True)
+    assert abs(sum(naps) - len(NEW) / upgrade.SPEED) < .01
+
+
+def watch(tmp_path, tags, newer):
+    u = Updates(None, "1.14", home=tmp_path, newer=newer, latest=lambda: tags[0]() if callable(tags[0]) else tags[0])
+    u.got = []
+    u.upgrade.fetch = lambda *a: u.got.append(a[0])
+    return u
+
+
+def test_a_new_version_is_noticed_within_a_minute_and_read_once(tmp_path):
+    tags, asked = ["1.14"], []
+    u = watch(tmp_path, tags, lambda mine: asked.append(mine) or ("1.15", {"x": 1}))
+    for i in range(30):
+        assert u.program(i * 60) == 60
+    assert not asked and u.offer is None                # the small question is all it costs
+    tags[0] = "1.15"
+    for i in range(30, 60):
+        u.program(i * 60)
+    assert len(asked) == 1 and u.got == ["1.15"] and u.offer == "1.15"
+
+
+def test_trouble_never_means_asking_or_fetching_all_the_time(tmp_path):
+    asked, tags = [], ["1.15"]
+    u = watch(tmp_path, tags, lambda mine: asked.append(1) or ("1.15", {"x": 1}))
+    def bad(*a):
+        u.got.append(1)
+        raise ValueError("does not start here")
+    u.upgrade.fetch = bad
+    for i in range(120):
+        u.program(i * 60)
+    assert len(u.got) == 2                              # once an hour, as before
+    tags[0] = lambda: 1 / 0                             # offline
+    waits = [u.program(9999) for _ in range(6)]
+    assert waits == [120, 240, 480, 900, 900, 900]
+    tags[0] = "1.14"
+    assert u.program(9999) == 60
+    tags[0], asked[:] = None, []                        # the short link changed: the long way, once an hour
+    u.again = 0
+    for i in range(120):
+        u.program(10000 + i * 60)
+    assert len(asked) == 2
+
+
+def test_a_file_that_is_still_uploading_is_asked_for_again_soon(tmp_path):
+    files = [None, None, {"x": 1}]
+    u = watch(tmp_path, ["1.15"], lambda mine: ("1.15", files.pop(0)))
+    for i in range(12):
+        u.program(i * 60)
+    assert u.got == ["1.15"] and not files

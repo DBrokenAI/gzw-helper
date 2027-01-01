@@ -301,3 +301,34 @@ def test_a_route_you_are_sent_never_changes_yours(h, other):
     assert [xy(p) for p in trip(h, "shared")["route"]] == [xy(p) for p in new["route"]] and not h.view()["plan"]["offers"]
     h.undo()
     assert [xy(p) for p in trip(h, kind)["route"]] == mine and bool(h.state.d.get("shared")) == other
+
+
+@pytest.mark.parametrize("kind", ["held", "shared"])
+def test_a_failed_quest_comes_back_when_you_take_it_again(h, kind):
+    t = start(h)
+    if kind == "shared":
+        h.state.d["shared"] = share.unpack(share.pack(t), G)
+        h.plan_key = None
+        t = trip(h, kind)
+    q = t["route"][0]["tasks"][0]
+    at = lambda s: [p["been"] for p in s["route"] if p["tasks"] == [q]]
+    assert at(t) and not any(at(t))
+    h.state.see_tasks({q: "failed"})
+    h.view()
+    now = trip(h, kind)
+    assert same_route(now, t) and all(at(now))          # ticked as failed, the rest of the route as it was
+    h.state.see_tasks({q: "active"})
+    h.view()
+    now = trip(h, kind)
+    assert same_route(now, t) and not any(at(now))
+
+
+def test_two_pages_at_once_get_every_trip_once(h):
+    from threading import Thread
+    t = start(h)
+    h.state.d["shared"] = share.unpack(share.pack(t), G)
+    for _ in range(6):
+        h.plan_key, out = None, []
+        l = [Thread(target=lambda: out.append(h.view())) for _ in range(6)]
+        [x.start() for x in l], [x.join() for x in l]
+        assert len(out) == 6 and all(sum(bool(s.get("shared")) for s in v["plan"]["stops"]) == 1 for v in out)

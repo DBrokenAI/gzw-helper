@@ -256,3 +256,12 @@ def test_a_mixed_route_has_something_of_one_of_you():
     a, b, c = spots("Tiger Bay", 3)
     for r in p.together({a: "active", b: "active"}, [{a: "active", b: "active", c: "active"}], None, {})["routes"]:
         assert r["kind"] != "mixed" or set(r["whose"].values()) != {"both"}
+
+
+def test_a_failure_counts_when_the_map_let_go_of_it_first(tmp_path):
+    s = State(tmp_path / "s.json")
+    s.see_tasks({"a": "active", "b": "active"}, 1000)
+    s.see_tasks({"a": "off"}, 1100)
+    s.see_tasks({"a": "failed", "b": "active"}, 1200)
+    s.see_tasks({"a": "failed"}, 5000)
+    assert s.losses()["a"][0] == 1 and s.losses()["b"] == [0, 1]

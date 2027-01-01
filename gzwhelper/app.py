@@ -31,7 +31,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.14"
+VERSION = "1.15"
 
 
 class Helper:
@@ -60,6 +60,7 @@ class Helper:
                     posts[name] |= {"v": 2, "y": round(posts[name]["y"] - .2, 2)}
             self.state.one_name()
         self.updates = None
+        self.planning = threading.RLock()       # two pages asking at once must not plan into each other's list
         self.team = Team(self.state, self.guide, self.here, quests=self.open_quests, zones=self.open_zones, order=self.watcher.telling, done=self.finished)
         self.watcher.mate_order, self.watcher.steps_of, self.watcher.quest_places = self.mate_order, self.steps_of, self.quest_places
         self._places = (0, None, {})
@@ -125,6 +126,10 @@ class Helper:
             "sites": [dict(s, ready=s["ready"] and SHOW_3D) for s in self.towns.list() if SHOW_3D or not s["model"]]}
 
     def view(self):
+        with self.planning:
+            return self._view()
+
+    def _view(self):
         st, g = self.state, self.guide
         with st.lock:
             tasks = {t: st.status(t) for t in {**st.d["tasks"], **st.d["fixes"]}}
