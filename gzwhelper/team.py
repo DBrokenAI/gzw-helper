@@ -283,7 +283,7 @@ class Team:
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
                 did = d.get("d")
-                self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d") or []
+                self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d")
                 # The trip they are on, to put it together with yours. It comes along with their quests.
                 t = d.get("t")
                 self.mates[who]["t"] = (old or {}).get("t") if q is None else None if not isinstance(t, str) else old["t"] if old and (old.get("t") or {}).get("code") == t else \
@@ -358,6 +358,11 @@ class Team:
         """Places where a teammate's own quest is done, as their helper tells it: {"quest@x,y"}."""
         with self.lock:
             return {k for m in self.mates.values() if time.time() - m["at"] < GONE for k in m.get("d") or ()}
+
+    def unsaid(self):
+        """Open quests of teammates whose helper did not tell yet what is done, as in the first seconds after a start."""
+        with self.lock:
+            return {t for m in self.mates.values() if time.time() - m["at"] < GONE and m.get("d") is None for t, s in (m.get("q") or {}).items() if s == "active"}
 
     def ordered(self):
         """The helicopter a teammate ordered last: (from, to, when it picks up), or None."""

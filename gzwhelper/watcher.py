@@ -34,7 +34,7 @@ class Watcher(threading.Thread):
         self._heading_at = self._slow_at = self._marks_at = 0.0
         self._lost_walk, self._walk_at, self._faults = 0.0, 0.0, []     # seconds you walked without a compass to read
         self._open, self._unread = [None, 0.0, False], {"map": 0, "tasks": 0}         # times a menu was open and could not be read
-        self._mark_shot, self._said = None, {}          # the strip above the compass, and the last distance read there
+        self._mark_shot, self._metres = None, {}          # the strip above the compass, and the last distance read there
         self._saved, self._misses = 0.0, 0
         self._slow, self._views, self.cap = (0.0, None), [], None
         self.finds = loot.Finds(state, loot.Prices(Path(root) / "data" / "prices.json"), items, guide["loot"] + guide["top_loot"])
@@ -417,12 +417,12 @@ class Watcher(threading.Thread):
         spot = mapread.find_pin(frame, self._scale)
         if spot and spot != self.state.d.get("pin"):
             self.state.d["pin"] = list(spot)
-            self._said.pop("pin", None)
+            self._metres.pop("pin", None)
 
     def marked(self, ocr, now, img, heading):
         """The distances above the compass. One reading alone may be a misread digit: the next one has to go with it."""
         for kind, off, metres in marks.read(ocr, img):
-            before, self._said[kind] = self._said.get(kind), (now, metres)
+            before, self._metres[kind] = self._metres.get(kind), (now, metres)
             if not before or now - before[0] > 6 or abs(metres - before[1]) > 9 * (now - before[0]) + 4:
                 continue
             way, sure = marks.bearing(heading, off, hud.STEP) if off is not None else (None, None)
@@ -588,6 +588,9 @@ class Watcher(threading.Thread):
                 if one := self.progress.which(g, names[g["task"]][1], self.track.guess()):
                     self._twin[g["task"], g["text"]] = now
                     self.progress.mark(one, "notice", now)
+                    for s in names[g["task"]][1]:       # a message before this one was missed: the game opens them one after another
+                        if s.get("twin") and s["text"] == one["text"] and s["n"] in one.get("after", ()) and not self.progress.done(dict(s, task=g["task"])):
+                            self.progress.mark(dict(s, task=g["task"]), "after", now)
         if done or any(progress.WORDS.search(r["t"]) for r in rows) and not any(progress.PLACE.search(r["t"]) for r in rows):        # kept on this PC, to learn what else it can say
             self.notes_dir.mkdir(parents=True, exist_ok=True)
             if len(list(self.notes_dir.glob("*.jpg"))) < 200:
@@ -652,10 +655,12 @@ class Watcher(threading.Thread):
             (_, x, y), self._by_menu = self._by_menu["from"], None
             self.track.hint(x, y, now, 60)
         elif camp and steady >= 3 and not self.away and not self.track.flight:
-            # Only base camp has all seven tabs, so that is where you are: no need to open your map for it.
+            # All seven tabs: you are in base camp, or at an outpost of yours. Close to an outpost it is that one,
+            # but a lost dot says nothing: you may have flown home since.
             base, g = self.state.d["places"].get("base"), self.track.guess(now)
             known = g and not g["lost"] and g["since"] > self.state.d.get("left", 0)
-            if base and (not known or flight.metres((g["x"], g["y"]), tuple(base)) > 1000):
+            post = g and not g["lost"] and any(flight.metres((g["x"], g["y"]), (o["x"], o["y"])) < 300 + min(g["off"], 300) for o in list(self.state.d["outposts"].values()))
+            if base and not post and (not known or flight.metres((g["x"], g["y"]), tuple(base)) > 1000):
                 self.moved(tuple(base), now, 100)
 
     def boarding(self, now, view, heading, move):

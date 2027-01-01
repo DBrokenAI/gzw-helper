@@ -282,3 +282,70 @@ def test_the_menu_of_base_camp_says_where_you_are(helper):
     w.track.fly(*BASE[1:], now + 50, 90, LZ["Echo 1"], guess=True)
     sit(now + 51, True, 5)
     assert w.track.flight
+
+
+def test_the_menu_at_an_outpost_of_yours_is_not_base_camp(helper):
+    w, st, now = helper.watcher, helper.state, time.time()
+    st.d["places"]["base"] = list(BASE[1:])
+    st.d["outposts"]["Bearcat"] = {"v": 2, "x": 153.86, "y": 167.89, "owner": "yours", "at": now, "until": None}
+    w.away = None
+
+    def sit(since):
+        for i in range(51):
+            w.left_camp(since + i / 10, True)
+    w.track.fix(153.9, 167.9, now)
+    sit(now + 1)
+    assert w.track.guess(now + 7)["x"] == 153.9             # both menus have all seven tabs
+    w.track.fix(160.0, 150.0, now + 10)
+    sit(now + 11)
+    assert round(w.track.guess(now + 17)["x"], 1) == round(BASE[1], 1)      # far from every outpost: base camp after all
+    w.track.fix(153.9, 167.9, now + 20)
+    w.track.lose()                                          # you flew home without it noticing: that you were at the outpost says nothing now
+    sit(now + 21)
+    assert round(w.track.guess(now + 27)["x"], 1) == round(BASE[1], 1)
+
+
+def relayed(tmp_path, position):
+    """Cache Report IV: Gunny marks the first cache and relays the next one when that is done."""
+    import json as js
+    from gzwhelper import app
+    from gzwhelper.quests import FORM
+    spots = [(154.75, 171.22), (153.06, 170.87), (152.12, 169.6), (154.39, 168.97)]
+    h = app.Helper(state_path=tmp_path / "s.json")
+    h.details.want, h.details.folder = lambda ids: None, tmp_path
+    h.details.memory.pop("cache-report-iv", None)
+    saved = {"v": FORM, "spots": [{"x": x, "y": y, "exact": True, "text": "Locate the cache and report back to Gunny", "n": n} for n, (x, y) in enumerate(spots, 1)],
+             "steps": [], "items": [], "caps": [], "at": None, "build": h.details.build}
+    (tmp_path / "cache-report-iv.json").write_text(js.dumps(saved), "utf8")         # as an older version saved it
+    h.state.see_tasks({"cache-report-iv": "active"})
+    h.watcher.track.fix(*position, time.time())
+    return h, spots
+
+
+def test_caches_that_open_one_by_one_are_visited_in_that_order(tmp_path):
+    h, spots = relayed(tmp_path, (154.4, 168.9))            # right beside the last one
+    way = lambda: [(p["x"], p["y"]) for p in next(s for s in h.view()["plan"]["stops"] if "cache-report-iv" in s["tasks"])["route"] if not p["been"]]
+    assert way() == spots
+    h.view()
+    h.state.d["trip"]["order"] = [list(p) for p in spots[::-1]]                      # a trip that was already under way the wrong way round
+    h.plan_key = None
+    assert way() == spots
+
+
+def test_the_message_ticks_the_next_cache(tmp_path):
+    h, spots = relayed(tmp_path, (154.4, 168.9))
+    steps, g = h.steps_of("cache-report-iv"), {"task": "cache-report-iv", "text": "Locate the cache and report back to Gunny", "twin": True}
+    at = lambda p, off=10, lost=False: {"x": p[0], "y": p[1], "off": off, "lost": lost}
+    assert h.progress.which(g, steps, None)["n"] == 1                               # even without knowing where you are
+    assert h.progress.which(g, steps, at(spots[3], off=300))["n"] == 1
+    assert h.progress.which(g, steps, at(spots[1]))["n"] == 2                        # surely at the second: the first message was missed
+    h.progress.mark(h.progress.which(g, steps, None), "notice")
+    assert h.progress.which(g, steps, None)["n"] == 2
+
+
+def test_the_vendors_words_say_whether_places_open_one_by_one():
+    from gzwhelper.quests import steps
+    q = {"objectives": [{"description": "Recon the house", "visible": True, "condition_type": "Reach", "positions": [{"map_px": [2000 + 300 * i, 1300], "property": "AreaCenter"}]} for i in range(3)]}
+    after = lambda said: [s.get("after", []) for s in steps(q | {"accept_message": said})]
+    assert after("I've marked the first one. Take care of it, and I'll relay the rest to you as you go.") == [[], [1], [1, 2]]
+    assert after("I'll mark each point of interest on your tactical map.") == after("I'll relay more info once you get in.") == [[], [], []]

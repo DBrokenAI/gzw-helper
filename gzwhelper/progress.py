@@ -146,7 +146,11 @@ class Progress:
         far = lambda s: hypot(s["x"] - at["x"], s["y"] - at["y"]) * CELL
         left = [dict(s, task=g["task"]) for s in steps if s.get("twin") and s["text"] == g["text"] and not self.done(dict(s, task=g["task"]))] if at and not at.get("lost") else []
         s = min(left, key=lambda s: (round(far(s)), s["n"] or 0), default=None)
-        return s if s and far(s) <= reach(s) + at["off"] + 40 else None
+        s = s if s and far(s) <= reach(s) + at["off"] + 40 else None
+        row = sorted((dict(s, task=g["task"]) for s in steps if s.get("twin") and s["text"] == g["text"]), key=lambda s: s["n"] or 0)
+        if len(row) > 1 and all(a["n"] in b.get("after", ()) for a, b in zip(row, row[1:])):      # one opens after another: it is the next one
+            return s if s and at["off"] <= 40 else next((s for s in row if not self.done(s)), None)
+        return s
 
     def walk(self, goals, at, now=None):
         """at: where you are. Returns the steps you are at that are still open."""

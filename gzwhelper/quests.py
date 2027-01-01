@@ -75,6 +75,8 @@ class Details(threading.Thread):
                 d = json.loads(f.read_text("utf8"))
                 if d.get("v") != FORM:      # saved by an older version, with wrong places
                     return None
+                if tid.startswith("cache-report"):      # saved before their order was known
+                    d["spots"] = one_by_one(d["spots"])
                 self.memory[tid] = d
             except ValueError:
                 return None
@@ -123,6 +125,16 @@ def capabilities(q):
 def found_anywhere(hand):
     """Ordinary loot a vendor asks for. The game marks no place for it, so any place would be a guess."""
     return any(not h["slug"].startswith(("is-quest", "is-intel")) for h in hand)
+
+
+# "I've marked the first one on your tactical map. Take care of it, and I'll relay the rest to you as you go."
+RELAYED = re.compile(r"relay the rest|additional \w+ locations will be provided", re.I)
+
+
+def one_by_one(todo):
+    """The vendor only tells you the next place when this one is done. Their steps all read the same, so the
+    text of a step does not show it: on 2027-01-01 the trip began at the last cache, which was not open yet."""
+    return [dict(s, after=list(range(1, s["n"]))) if s.get("n", 0) > 1 else s for s in todo]
 
 
 LATER = re.compile(r"(report|return|bring|deliver|place|store|leave|plant|use) ", re.I)
@@ -218,7 +230,7 @@ def steps(q, bad=()):
                 out.append(dict(p, text=text, n=n, **({"after": s["after"]} if s["after"] else {}), **({"mark": True} if s.get("mark") and "x" in p else {}), **({"by": "reach"} if s["kind"] == "MoveToPosition" else {}),
                                 **({"marks": [[a["x"], a["y"]] for a in s["areas"][:3]]} if s["areas"] and "x" in p else {}),
                                 **({"old": [s["old"][0]["x"], s["old"][0]["y"]]} if s["old"] and not s["points"] and "x" in p else {})))
-    return out
+    return one_by_one(out) if RELAYED.search(f"{q.get('briefing')} {q.get('accept_message')}") else out
 
 
 def markers(q, bad=()):

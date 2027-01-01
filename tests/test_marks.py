@@ -190,3 +190,37 @@ def test_time_out_of_sight_counts_once_and_not_at_every_reading():
     for k in range(12):
         assert T.mark(150, 155, 488, 1001.0 + k, 0 if k % 4 == 0 else None, 2)
     assert T.blind == 0 and T.guess(1013.0)["off"] < 30
+
+
+def test_a_message_is_still_read_while_a_pin_is_in_sight(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from gzwhelper import progress, readers
+    from gzwhelper.match import ItemMatcher, TaskMatcher
+    from gzwhelper.state import State
+    from gzwhelper.watcher import Watcher
+    G = json.loads((Path(__file__).resolve().parent.parent / "data/guide.json").read_text("utf8"))
+    w = Watcher(G, State(tmp_path / "s.json"), TaskMatcher(G["tasks"]), ItemMatcher(G["items"]), tmp_path)
+    w.track.fix(150, 150, 1000.0)
+    w.state.d["pin"] = [150, 155]
+    monkeypatch.setattr(marks, "read", lambda ocr, img: [("pin", None, 480)])
+    monkeypatch.setattr(readers, "lines", lambda *a, **k: [{"t": "Hello there", "x": 0, "x2": 9, "y": 0, "y2": 9}])
+    looked = []
+    monkeypatch.setattr(progress, "toast", lambda *a: looked.append(1) or [])
+    w.marked(None, 1001.0, None, 0)
+    w.message(None, 1002.0, np.zeros((20, 20, 3), np.uint8))
+    w.marked(None, 1003.0, None, 0)
+    assert looked and w.track.marked == 1003.0                   # neither forgets the other
+
+
+def test_a_dark_arrow_at_the_edge_of_the_quest_list_is_found():
+    """Base camp on 2027-01-01: a dark scene behind the map, the arrow in the gap between two lists, over the squad mate's square."""
+    import cv2
+    import pytest
+    from pathlib import Path
+    from gzwhelper import mapread
+    f = cv2.imread(str(Path(__file__).resolve().parent.parent / "data/fixtures/map_dark_arrow.png"))
+    if f is None:
+        pytest.skip("no picture on this PC")
+    arrow, n, _ = mapread.greens(f)
+    assert n == 1 and abs(arrow[0] - 404) < 8 and abs(arrow[1] - 347) < 8

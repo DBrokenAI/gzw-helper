@@ -136,9 +136,9 @@ def greens(frame):
     is a small full square with a cross, the arrow is bigger and mostly empty around it."""
     y0, y1, x0, x1 = MAP_BOX
     hsv = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, (55, 190, 170), (72, 255, 255))
-    for a, b, c, d in PANELS:
-        mask[max(0, a - y0):b - y0, max(0, c - x0):d - x0] = 0
+    mask = cv2.inRange(hsv, (55, 190, 140), (72, 255, 255))      # the world shines through the map: at a dark spot the arrow is darker too (164 on 2027-01-01)
+    for a, b, c, _ in PANELS:           # only their row of icons can be green; between two lists the map shows, and your arrow with it
+        mask[max(0, a - y0):b - y0, max(0, c - x0):150 - x0] = 0
     n, _, st, cen = cv2.connectedComponentsWithStats(cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)))
     arrows, mates = [], []
     for i in range(1, n):

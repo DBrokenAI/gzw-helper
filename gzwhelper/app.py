@@ -1,5 +1,6 @@
 """Starts the watcher, a page only this PC can open, and the helper window."""
 import argparse
+import copy
 import ctypes
 import json
 import os
@@ -33,7 +34,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.19"
+VERSION = "1.20"
 
 
 class Helper:
@@ -46,6 +47,8 @@ class Helper:
         self.plan_key = self.plan = None
         self.before = []                # routes to go back to with Undo
         self.near = []                  # quests close to your trip it may ask about
+        self.begun = time.time()
+        self.both, self.both_bad, self.both_new = None, None, None      # the team trip shown, since when a quest on it is closed, and since when another one is better
         self.towns = Towns(self.guide, root / "data")
         self.details = Details(self.guide, root / "data" / "quests")
         self.dwell, self.keys = {}, None
@@ -151,7 +154,7 @@ class Helper:
         going = self.team.trips()                       # the trips your teammates are on
         extra = {t for r in (theirs, *(o["route"] for _, o in offers), *going.values()) if r for p in r["stops"] for t in p["tasks"]}
         used = set(tasks) & set(g["tasks"])
-        wants = self.team.wants()
+        wants, _ = self.wanted()
         mates = {t for t, s in wants.items() if s == "active" and t in g["tasks"] and tasks.get(t) != "active"}
         ask = self.asking()
         # a teammate who is away for a moment has not finished anything: their quest stays on your trip
@@ -188,6 +191,7 @@ class Helper:
                 same["routes"].insert(0, one)
             same["routes"] = self.planner.suggest(same["routes"], same["fresh"])
             both = next((t for t in same["routes"] if t["kind"] in ("join", "both", "mixed")), None) or wants and self.planner.team(mine, wants, *rest)
+            both = self.steady(both, mine, wants, been)
             if both:
                 self.plan["stops"].insert(0, both)
             if theirs:
@@ -217,6 +221,30 @@ class Helper:
             "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")}, "howto": HOWTO.d.get("made"),
         }
 
+
+    def steady(self, new, mine, wants, been):
+        """The team trip on your page. It is worked out from where both of you are and what both of you still have, so it would
+        come out different every few seconds. The one you have stays until it is finished or a quest on it is closed for
+        both of you; before you start a trip also until another one has been better for a while."""
+        now, old, opened = time.time(), self.both, ("active", "available")
+        if now - self.begun < 30:               # just opened: your teammates are still telling what they are on
+            return new
+        if old:
+            route, ids = old["route"], {t for p in old["route"] for t in p["tasks"]}
+            for p in route:
+                p["been"] = f"{p['x']:.2f},{p['y']:.2f}" in been
+            good = all(mine.get(t) in opened or t in wants or all(p["been"] for p in route if t in p["tasks"]) for t in ids)
+            self.both_bad = None if good else self.both_bad or now          # a teammate whose line drops for a moment closes nothing
+            left = lambda s: {(p["x"], p["y"]) for p in s["route"] if not p["been"]}
+            self.both_new = None if not new or left(new) == left(old) else self.both_new or now
+            late = lambda since: since and now - since >= 60
+            if left(old) and not late(self.both_bad) and (self.state.d.get("started") or not late(self.both_new)):
+                every = [*dict.fromkeys(old["tasks"] + old["pick_up"] + (old.get("theirs") or []))]
+                old["tasks"], old["pick_up"] = ([t for t in every if mine.get(t) == k] for k in opened)
+                old["theirs"] = [t for t in every if mine.get(t) not in opened]
+                return copy.deepcopy(old)
+        self.both, self.both_bad, self.both_new = copy.deepcopy(new) if new and not new["over"] else None, None, None
+        return new
 
     def asking(self):
         """What you said to the quests it asked about: taken along, or not now (for three hours)."""
@@ -372,9 +400,23 @@ class Helper:
         self.put(r, goals)
         a["no"].pop(tid, None)
         if status != "active":
-            if status != "available" and self.team.wants().get(tid) != "active":
+            if status != "available" and self.wanted()[0].get(tid) != "active":
                 raise ValueError
             a["add"][tid] = "free" if status == "available" else "mate"
+
+    def wanted(self):
+        """(the quests of your teammates, those of teammates who are not heard right now). After a start here, or when a
+        line drops, theirs are unknown for a while. Their stops on your trip then stay as they were, in their own place."""
+        now, here = time.time(), self.team.lists()
+        with self.state.lock:
+            last = self.state.d.setdefault("heard", {})
+            last.update({i: {"at": now, "q": q} for i, q in here.items()})
+            for i in [i for i, m in last.items() if not self.team.secret and i not in here or now - m["at"] > 4 * 3600]:
+                del last[i]
+            away = {i: m["q"] for i, m in last.items() if i not in here}
+        out = self.team.wants()
+        silent = {t for q in away.values() for t, s in q.items() if s == "active" and out.get(t) != "active"}
+        return {t: s for q in away.values() for t, s in q.items()} | out | {t: "active" for t in silent}, silent
 
     def held(self):
         """The trip you are on, unless you have not touched it for hours."""
@@ -483,7 +525,8 @@ class Helper:
             self.progress.visit.clear()         # flying off says nothing about a step
         done = {key(h) for h in goals.values() if self.progress.done(h)} - set(points)
         done |= {k for k, (_, own) in points.items() if own and all(self.progress.done(h) for h in own)}
-        wants, told = self.team.wants(), self.team.finished()
+        (wants, silent), told = self.wanted(), self.team.finished()
+        unsaid = self.team.unsaid() | silent
         for k, (p, own) in points.items():
             theirs = [t for t in p["tasks"] if wants.get(t) == "active"]
             if not own and (on := [t for t in p["tasks"] if t in active]) and not theirs and all(self.progress.whole(t) for t in on):
@@ -493,7 +536,7 @@ class Helper:
             if theirs:
                 if all(f"{t}@{k}" in told for t in theirs):
                     been[k] = now
-                else:
+                elif not unsaid & set(theirs):          # they say it is open, not that they did not say yet
                     been.pop(k, None)
             elif p["tasks"] and all(t in ended for t in p["tasks"]):
                 done.add(k)

@@ -328,3 +328,79 @@ def test_it_asks_before_a_quest_joins_your_trip(tmp_path, monkeypatch):
         assert own in route(h.view())
     with pytest.raises(ValueError):
         h.answer("no-such-quest", "add")
+
+
+def test_the_team_trip_stays_while_you_are_on_it(tmp_path, monkeypatch):
+    from gzwhelper import app
+    h, clock = app.Helper(state_path=tmp_path / "s.json"), [1000.0]
+    monkeypatch.setattr(app.time, "time", lambda: clock[0])
+    h.begun = 0
+    stop = lambda x, *t: {"x": x, "y": 150.0, "been": False, "tasks": list(t)}
+    trip = lambda *stops: {"over": False, "route": list(stops), "tasks": ["a"], "pick_up": [], "theirs": ["b"]}
+    order = lambda s: [p["x"] for p in s["route"]]
+    a, b, mine, wants = stop(140.0, "a"), stop(141.0, "b"), {"a": "active"}, {"b": "active"}
+    step = lambda new, wants=wants, been=(), wait=5: (clock.__setitem__(0, clock[0] + wait), h.steady(new, mine, wants, set(been)))[1]
+    h.state.d["started"] = 900.0
+    assert order(step(trip(a, b))) == [140.0, 141.0]
+    for _ in range(40):                                         # worked out the other way round, with less or not at all
+        assert order(step(trip(b, a))) == order(step(trip(a))) == order(step(None)) == [140.0, 141.0]
+    got = step(trip(b), been=["140.00,150.00"])
+    assert order(got) == [140.0, 141.0] and [p["been"] for p in got["route"]] == [True, False]      # done is grey, the rest stays
+    assert order(step(trip(a), wants={})) == [140.0, 141.0]     # their line drops for a moment
+    assert order(step(trip(a), wait=300)) == [140.0, 141.0]
+    step(trip(a), wants={})
+    assert order(step(trip(a), wants={}, wait=61)) == [140.0]   # their quest is really closed: a new trip
+    h.state.d["started"] = None                                 # not under way yet: a better one may take over, but not at once
+    assert order(step(trip(a, b))) == [140.0] and order(step(trip(a, b), wait=61)) == [140.0, 141.0]
+
+
+def test_what_a_teammate_finished_is_not_undone_before_they_said_it_again(tmp_path, monkeypatch):
+    from gzwhelper import app
+    h = app.Helper(state_path=tmp_path / "s.json")
+    tid = next(t for t, v in G["tasks"].items() if v["spots"] and v["region"] not in (None, "Hideout"))
+    h.plan = {"stops": [{"goals": [], "then": [], "route": [{"x": 140.0, "y": 150.0, "rough": False, "tasks": [tid]}]}]}
+    h.state.d["been"] = {"140.00,150.00": app.time.time()}
+    h.team.mates = {"a" * 12: {"n": 1, "at": app.time.time(), "p": None, "q": {tid: "active"}}}     # just started: only their quests so far
+    h.visited(None)
+    assert "140.00,150.00" in h.state.d["been"]
+    h.team.mates["a" * 12]["d"] = []                                # now they say it is open
+    h.visited(None)
+    assert "140.00,150.00" not in h.state.d["been"]
+
+
+def test_your_trip_keeps_its_order_while_a_teammate_is_not_heard(tmp_path):
+    import json as js
+    from gzwhelper import app
+    h = app.Helper(state_path=tmp_path / "s.json")
+    h.details.want = lambda ids: None
+    ids, at = [], []
+    for t, v in G["tasks"].items():                                     # six quests near each other, each with a place of its own
+        p = v["spots"][0] if len(v["spots"]) == 1 and v["region"] == "Midnight Sapphire" else None
+        if p and len(ids) < 6 and all(1 < abs(p["x"] - x) + abs(p["y"] - y) for x, y in at):
+            ids.append(t), at.append((p["x"], p["y"]))
+    mine, theirs = ids[:3], ids[3:]
+    h.state.see_tasks({t: "active" for t in mine} | {t: "done" for t in theirs[:1]})
+    h.state.d["asked"] = {"add": {t: "mate" for t in theirs}, "no": {}}
+    def hear(h, q):
+        h.team.secret, h.team.mates = "x", {"a" * 12: {"n": 1, "at": app.time.time(), "p": None, "d": [], "q": q}} if q is not None else {}
+    way = lambda h: [(p["x"], p["y"]) for p in next(s for s in h.view()["plan"]["stops"] if s.get("held"))["route"] if not p["been"]]
+    hear(h, {t: "active" for t in theirs})
+    h.view()
+    for t in theirs:                                                    # taken along, as its "Add to trip" does
+        p = G["tasks"][t]["spots"][0]
+        h.state.d["trip"]["stops"].append({"x": p["x"], "y": p["y"], "goals": [dict(p, task=t, kind="goal")]})
+    h.plan_key = None
+    way(h)
+    h.state.d["trip"]["order"] = h.state.d["trip"]["order"][::-1]       # an order of its own, not the shortest
+    h.plan_key = None
+    want = way(h)
+    assert len(want) >= 4
+    hear(h, None)                                                       # their line drops
+    assert way(h) == way(h) == want
+    h.team.secret = None
+    (tmp_path / "t.json").write_text(js.dumps(h.state.d | {"team": None}), "utf8")
+    again = app.Helper(state_path=tmp_path / "t.json")                  # the helper is started again
+    again.details.want = lambda ids: None
+    for q in (None, {}, {t: "active" for t in theirs}):
+        hear(again, q)
+        assert way(again) == way(again) == want
