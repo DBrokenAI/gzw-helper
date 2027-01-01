@@ -9,6 +9,7 @@ import time
 from math import hypot
 from pathlib import Path
 
+from .bring import requisites
 from .build_data import UA, ZONE, cell
 from .corrections import ALSO, WRONG
 from .places import settle
@@ -86,7 +87,7 @@ class Details(threading.Thread):
         if found_anywhere(t["hand"]) and not (q.get("location") or {}).get("radius") and not markers({"objectives": q.get("objectives")}, WRONG.get(tid, ())):
             todo = [{"text": s["text"], "n": s["n"]} for s in todo]
         todo += [dict(p, n=len(todo) + 1) for p in ALSO.get(tid, ())]
-        d = {"v": FORM, "spots": [s for s in todo if "x" in s], "steps": [s for s in todo if "x" not in s], "items": [], "caps": capabilities(q), "at": mark_at(q), "build": self.build, **({"part": True} if part else {})}
+        d = {"v": FORM, "spots": [s for s in todo if "x" in s], "steps": [s for s in todo if "x" not in s], "items": [], "caps": capabilities(q), "at": mark_at(q), "build": self.build, "req": requisites(q), **({"part": True} if part else {})}
         for h in () if part else t["hand"]:
             if not SAFE.fullmatch(h["slug"]):
                 continue

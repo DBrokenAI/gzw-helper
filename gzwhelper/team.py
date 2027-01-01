@@ -65,8 +65,8 @@ def number(v, low, high):
 
 
 class Team:
-    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: [], order=lambda: None, done=lambda: []):
-        self.done = done
+    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: [], order=lambda: None, done=lambda: [], trip=lambda: None):
+        self.done, self.trip = done, trip
         self.quests, self.zones, self.order, self.told = quests, zones, order, lambda x, y: None
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
@@ -150,12 +150,12 @@ class Team:
                     self.tell({"r": None})
                 # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
                 if time.time() - asked >= 1:            # these change now and then, not five times a second
-                    asked, q, lz, did = time.time(), self.quests(), self.zones(), self.done()
+                    asked, q, lz, did, trip = time.time(), self.quests(), self.zones(), self.done(), self.trip()
                 here, o = {i for i, m in list(self.mates.items()) if m["at"]}, self.order()
                 fly = o and (o[0], o[1], round(o[2] / 4))
-                if here and (q, lz, here, fly, did) != told or time.time() - told_at > 30:
-                    told, told_at = (q, lz, here, fly, did), time.time()
-                    self.tell({"r": None, "a": self.answers(), "d": did, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
+                if here and (q, lz, here, fly, did, trip) != told or time.time() - told_at > 30:
+                    told, told_at = (q, lz, here, fly, did, trip), time.time()
+                    self.tell({"r": None, "a": self.answers(), "d": did, "t": trip, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
@@ -282,6 +282,10 @@ class Team:
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
                 did = d.get("d")
                 self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d") or []
+                # The trip they are on, to put it together with yours. It comes along with their quests.
+                t = d.get("t")
+                self.mates[who]["t"] = (old or {}).get("t") if q is None else None if not isinstance(t, str) else old["t"] if old and (old.get("t") or {}).get("code") == t else \
+                    (r := share.unpack(t, self.guide)) and dict(r, code=t)
                 a = d.get("a")
                 self.mates[who]["a"] = {k: v == 1 for k, v in a[:7] if isinstance(k, str)} if isinstance(a, list) else (old or {}).get("a") or {}
                 if d.get("z") is not None:              # the landing zones they have unlocked
@@ -327,6 +331,21 @@ class Team:
         """The open quests of each teammate who is here: [{quest: status}]."""
         with self.lock:
             return [dict(m["q"]) for m in self.mates.values() if time.time() - m["at"] < GONE and m.get("q")]
+
+    def trips(self):
+        """The trip each teammate who is here is on: {teammate: route}."""
+        with self.lock:
+            return {i: {k: v for k, v in m["t"].items() if k != "code"} for i, m in sorted(self.mates.items()) if time.time() - m["at"] < GONE and m.get("t")}
+
+    def whose(self):
+        """{quest: the teammates who are on it}."""
+        out = {}
+        with self.lock:
+            for i, m in sorted(self.mates.items()):
+                if time.time() - m["at"] < GONE:
+                    for t in (t for t, s in (m.get("q") or {}).items() if s == "active"):       # not from their trip: on a joined one are yours too
+                        out.setdefault(t, []).append(i)
+        return out
 
     def finished(self):
         """Places where a teammate's own quest is done, as their helper tells it: {"quest@x,y"}."""

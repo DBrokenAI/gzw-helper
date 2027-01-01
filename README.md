@@ -23,13 +23,14 @@ To run from source instead: install Python 3.12, then `setup.cmd`. That copy upd
 - **Routes:** Share route sends the trip to the team. Each teammate sees it as an offer to preview, accept or decline: a route never changes by itself. Without a team it is copied as a code to paste in a chat, and Load teammate's route opens it
 - **Team routes on the map:** routes of quests you both have, routes with some of each of your quests close together, and quests none of you has started. The game only shares a quest that nobody has accepted yet (Accept And Share), so the Team tab lists those under Take together
 - **One trip for all of you:** in the Team tab, a trip that covers quests from each of you, marked by whose they are. Share route sends exactly those stops
+- **Both your routes in one:** each helper tells the others which trip its player is on. Join both routes puts them together in a short order (`planner.join`), to take and to send. Green stops are yours, blue ones your teammate's, half and half is both. Both need 1.17 for that
 - **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
 - **Your squad on the in-game map:** the green squares are never taken for you, and with a teammate in your squad they give their exact place, on your screen and on theirs
 - **One landing zone is enough:** teammates' unlocked landing zones count for your trips too, and it says who orders the helicopter
 - **Your route, your way:** every trip is listed at the top of the main screen and drawn on the map. Change route moves, skips or adds stops and picks the landing zones; clicking a stop, quest or landing zone on the map does the same. Your order stays until you change it, and Undo takes a change back
 - **Asks about quests close by:** when a quest of yours, of a teammate, or one you could accept lies close to the way ahead (`planner.nearby`), it asks if you want to add it. Nothing joins your trip until you say yes
 
-Positions, the names of your open quests and unlocked landing zones, shared routes and your answers to them go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
+Positions, the names of your open quests and unlocked landing zones, the trip you are on, shared routes and your answers to them go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
 
 ## A shared screen from Discord
 
@@ -52,7 +53,9 @@ Once a minute the helper asks GitHub for the number of the newest version and, o
 - Where a code lies away from its door it is a stop on the route, before that door (`codes.along`). It counts as done when you say so, or once a step behind the door is finished, and is asked for again in your next raid because every server has its own code
 - After a death (`lobby.killed`, `lobby.respawn`) you are where you respawn. A takeoff is noticed by your view moving, by the air traffic line on your map, or because the menu loses its Vendors and Hideout tabs outside base camp (`screens.at_camp`)
 - Does your helicopter go somewhere else than your route, the page asks whether to switch. "Hide route" takes the route off the map and leaves the trip as it is
-- Main screen ("Now"): the next steps, then one line each for quests, what to bring, loot, parts, danger, landing zones, team and other trips; each opens in place (`fold` in `ui.html`)
+- Main screen: the map fills the window. On top the next step with Done, for when the helper has not noticed it yet; along the bottom every stop of the trip; at the left a small menu that opens one box at a time (`toDrawer` in `ui.html`). Views are fitted into the part of the map nothing lies on (`free1`)
+- What to bring: `bring.py` knows which quest items you already have to carry and which you only get out there. The page lists them with the keys under Bring, to tick off until you leave the raid
+- Dev mode: `.venv\Scripts\python.exe tools/dev.py <folder with a copy of data>` opens a second window that reloads while you change the code
 - Map: "My quests" shows every quest you accepted by name (a hollow dot: only the region is known); "This trip" puts the numbered stops first and shows only the numbered stops of one trip; "Whole map" and the other tabs show every layer. Every marker stands on a real spot, never an average
 - Following you: `hud.py` reads the compass and which way the scene moves (`motion`: turning is taken out, so running sideways or diagonally counts right), `track.py` turns that into an estimated position with a walking and a running speed, and each look at your map corrects it and your pace
 - Live dot: a second thread reads the compass and steps about ten times a second (`FastCompass` matches `data/compass.npy`, a picture of the whole compass ring built from the game; if a patch changes the compass it falls back to slow text reading), the page asks `/me` just as often and glides between answers

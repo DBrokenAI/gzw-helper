@@ -27,7 +27,7 @@ def unpack(text, guide):
         d = json.loads(raw)
         zones, regions = {z["name"] for z in guide["lz"]}, set(guide["regions"]) | {t["region"] for t in guide["tasks"].values()}
         stops = []
-        for x, y, rough, tasks in d["s"][:20]:
+        for x, y, rough, tasks in d["s"][:40]:
             x, y = round(float(x), 2), round(float(y), 2)
             tasks = [t for t in tasks[:12] if isinstance(t, str) and t in guide["tasks"]]
             if not (90 < x < 260 and 90 < y < 190) or not tasks:

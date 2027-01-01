@@ -9,6 +9,7 @@ import numpy as np
 from .hideout import cheapest
 from .pvp import REPORTED
 
+MOST = 30                       # stops of two routes in one
 NEAR = 5.0          # cells: goals this close together count as one stop
 LOOT_NEAR = 4.0
 BACK = 5.0          # an outpost this close is a good place to come back to
@@ -669,6 +670,37 @@ class Planner:
                 new.sort(key=lambda r: -min(sum(w in ("both", k) for w in r["whose"].values()) for k in ("you", "mate")))
             out += new[:3]
         return {"routes": out, "placeless": placeless, "fresh": fresh}
+
+    def join(self, trip, mates, mine, each, pos=None, details={}, outposts={}, now=0, fights=()):
+        """The trip you are on and the ones your teammates are on, as one walk in the order that makes it shortest.
+        mates: their routes as share.unpack gives them, mine: {quest: status}, each: the same for each teammate.
+        None when a route of theirs adds nothing, or all of it is more than one evening."""
+        left = [p for p in trip["route"] if not p["been"]]
+        held = lambda p, l: all(any(t in q["tasks"] and dist(p, q) < .8 for q in l) for t in p["tasks"])
+        more = [p for r in mates for p in r["stops"] if not held(p, left)]
+        if trip["over"] or not left or not more or all(held(p, [q for r in mates for q in r["stops"]]) for p in left):
+            return None
+        goals, seen = [], set()
+        for p in left + more:
+            for t in p["tasks"]:
+                near = [g for g in self._goals(t, details.get(t), pos) if dist(g, p) < .8 and ("ns" not in p or t not in p["ns"] or g.get("n") in p["ns"][t])]
+                v = self.g["tasks"][t]
+                for g in near or [{"x": p["x"], "y": p["y"], "text": (v["goals"] or [v["summary"]])[0], "task": t, "kind": "area" if p["rough"] else "goal", "exact": not p["rough"]}]:
+                    key = t, g["text"], round(g["x"], 2), round(g["y"], 2)
+                    if key not in seen:
+                        seen.add(key)
+                        goals.append(g)
+        ids = {g["task"] for g in goals}
+        s = self._stop(goals, ids, pos, (), fights, outposts) | {"then": [], "score": 0, "leave": None}
+        self._route(s, pos, (), outposts, now, only=False)
+        if len(s["route"]) > MOST:
+            return None
+        on = {t for m in each for t, k in m.items() if k == "active"}
+        s["tasks"], s["pick_up"] = ([t for t in sorted(ids) if mine.get(t) == k] for k in ("active", "available"))
+        s["theirs"], s["both"] = [t for t in sorted(ids) if mine.get(t) not in ("active", "available")], [t for t in sorted(ids) if t in on and mine.get(t) == "active"]
+        whole = lambda o: sum(p["cells"] for p in o["route"] if not p["been"]) + o["out"]["cells"]
+        return s | {"team": True, "kind": "join", "accept": {}, "extra": round(whole(s) - whole(trip), 1),
+                    "whose": {t: "both" if t in s["both"] else "mate" if t in s["theirs"] else "you" for t in ids}}
 
     @staticmethod
     def _twice(g, steps):

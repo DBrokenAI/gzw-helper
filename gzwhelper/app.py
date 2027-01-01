@@ -10,7 +10,7 @@ from math import hypot
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import progress, build_data, capture, codes, learn, live, questmap, share, wiki
+from . import bring, progress, build_data, capture, codes, learn, live, questmap, share, wiki
 from .corrections import correct
 from .readers import is_outpost
 from .team import Team
@@ -32,7 +32,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.16"
+VERSION = "1.17"
 
 
 class Helper:
@@ -62,7 +62,7 @@ class Helper:
             self.state.one_name()
         self.updates = None
         self.planning = threading.RLock()       # two pages asking at once must not plan into each other's list
-        self.team = Team(self.state, self.guide, self.here, quests=self.open_quests, zones=self.open_zones, order=self.watcher.telling, done=self.finished)
+        self.team = Team(self.state, self.guide, self.here, quests=self.open_quests, zones=self.open_zones, order=self.watcher.telling, done=self.finished, trip=self.going)
         self.watcher.mate_order, self.watcher.steps_of, self.watcher.quest_places = self.mate_order, self.steps_of, self.quest_places
         self._places = (0, None, {})
         self.progress = self.watcher.progress
@@ -144,7 +144,8 @@ class Helper:
             fights = [dict(f) for f in st.d["fights"]]
             theirs = st.d.get("shared")
         offers = list(self.team.offers.items())         # routes you were sent and have not answered
-        extra = {t for r in (theirs, *(o["route"] for _, o in offers)) if r for p in r["stops"] for t in p["tasks"]}
+        going = self.team.trips()                       # the trips your teammates are on
+        extra = {t for r in (theirs, *(o["route"] for _, o in offers), *going.values()) if r for p in r["stops"] for t in p["tasks"]}
         used = set(tasks) & set(g["tasks"])
         wants = self.team.wants()
         mates = {t for t, s in wants.items() if s == "active" and t in g["tasks"] and tasks.get(t) != "active"}
@@ -161,7 +162,7 @@ class Helper:
         been = self.visited(pos, {t for t, s in tasks.items() if s in ("active", "off")}, {t for t, s in tasks.items() if s in ("done", "failed")})
         now = [f for f in fights if time.time() - f["last"] < 600]
         key = json.dumps([tasks, bool((g1 := self.watcher.track.live()) and g1.get("flying")), pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
-                          [z["state"] for z in self.planner.lz], sorted(been), theirs, [o["id"] for _, o in offers], sorted(wants.items()), self.team.each(), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+                          [z["state"] for z in self.planner.lz], sorted(been), theirs, [o["id"] for _, o in offers], going, sorted(wants.items()), self.team.each(), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
         if key != self.plan_key:            # planning only when something changed keeps the processor free
             self.plan_key, self.plan = key, self.planner.plan(tasks | {t: "active" for t in guests}, pos, have, details, goals, built, now, outposts, been, time.time(), keep=self.held(), guests=guests)
             self.hold(self.plan["stops"])
@@ -174,7 +175,12 @@ class Helper:
             self.near = self.planner.nearby(trip, options, pos, details, been | {f"{s['x']:.2f},{s['y']:.2f}" for s in self.state.d["trip"].get("skip", ())}, ask["no"]) if trip else []
             mine, rest = {t: tasks[t] for t in tasks if t in g["tasks"]}, (pos, have, details, goals, built, now, outposts, been, time.time())
             self.plan["together"] = same = self.planner.together(mine, self.team.each(), *rest)
-            both = next((t for t in same["routes"] if t["kind"] in ("both", "mixed")), None) or wants and self.planner.team(mine, wants, *rest)
+            yours = next((s for s in self.plan["stops"] if s.get("held") and not s["over"]), None)
+            if theirs and (on := self.planner.shared(theirs, tasks, pos, details, outposts, been, now)) and not on["over"]:
+                yours = on
+            if yours and going and (one := self.planner.join(yours, list(going.values()), mine, self.team.each(), pos, details, outposts, time.time(), now)):
+                same["routes"].insert(0, one)
+            both = next((t for t in same["routes"] if t["kind"] in ("join", "both", "mixed")), None) or wants and self.planner.team(mine, wants, *rest)
             if both:
                 self.plan["stops"].insert(0, both)
             if theirs:
@@ -193,7 +199,7 @@ class Helper:
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
+            "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "whose": self.team.whose(), "going": going, "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
             "position": pos, "guess": pos and w.track.guess(), "away": w.away, "base": st.d["places"].get("base"), "order": self.order(), "steps": {t: {k: dict(v) for k, v in s.items()} for t, s in list(st.d["steps"].items())}, "left": st.d.get("left"), "tasks_read": st.d.get("tasks_read"), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
             "tasks": {t: dict(self.task(t, tasks.get(t) or ("theirs" if t in extra | mates else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
@@ -376,6 +382,12 @@ class Helper:
         yours = {k: old[k] for k in ("mine", "skip", "out", "lz_mine") if first and first.get("held") and k in old}       # what you changed yourself stays
         self.state.d["trip"] = first and self.planner.hold(first) | yours | {"at": time.time()}
 
+    def going(self):
+        """The trip you are on, as a code for your teammates' helpers. None while you are on none."""
+        l = (getattr(self, "plan", None) or {}).get("stops") or ()
+        s = next((s for s in l if s.get("shared") and not s["over"]), None) or next((s for s in l if s.get("held") and not s["over"]), None)
+        return share.pack(s) if s and len([p for p in s["route"] if not p["been"]]) <= 40 else None
+
     @staticmethod
     def own(trip):
         """The team trip as a route of its own."""
@@ -492,6 +504,8 @@ class Helper:
             t["spots"], t["steps"] = extra["spots"] or t["spots"], extra["steps"]       # steps: the ones without a place
             t["hunts"] = [] if t["spots"] else self.planner.hunts(tid, extra)
             t["ways"] = {i["slug"]: {"loose": i["loose"], "enemies": i["enemies"]} for i in extra["items"]}
+        howto = HOWTO.d.get("tasks", {}).get(tid)
+        t["take"], t["find"] = bring.take(tid, self.guide["items"], (extra or {}).get("req")), bring.find(tid, t, howto, self.state.d["faction"], self.guide["items"])
         named = HOWTO.cells(tid)
         t["spots"] = [dict(s, sure=sure(s, named)) for s in t["spots"]]
         c = self.planner.centre.get(t["region"])
@@ -575,7 +589,6 @@ def close_up(x, y, align, wide=False, area=0):
 
 
 def handler(helper, port=PORT):
-    ui = (CODE / "gzwhelper" / "ui.html").read_bytes()
     picture = (ROOT / "data" / "map" / "ui.jpg").read_bytes()
     ours = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -599,7 +612,7 @@ def handler(helper, port=PORT):
             if self.path == "/favicon.ico":
                 return self.send(b"", "image/x-icon", 204)
             if self.path == "/":
-                return self.send(ui, "text/html; charset=utf-8")
+                return self.send((CODE / "gzwhelper" / "ui.html").read_bytes(), "text/html; charset=utf-8")
             if self.path == "/map.jpg":
                 return self.send(picture, "image/jpeg", cache="max-age=86400")
             if self.path == "/state":
