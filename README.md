@@ -20,8 +20,8 @@ To run from source instead: install Python 3.12, then `setup.cmd`.
 ## Playing together
 
 - **Live positions:** in the Team tab one player presses Start a team and pastes the copied invite to the other, who copies it and presses Join with copied invite. It works from different networks and comes back by itself after a restart
-- **Routes:** Share route sends the trip to the team, where it opens by itself. Without a team it is copied as a code to paste in a chat, and Load teammate's route opens it
-
+- **Routes:** Share route sends the trip to the team. Each teammate sees it as an offer to preview, accept or decline: a route never changes by itself. Without a team it is copied as a code to paste in a chat, and Load teammate's route opens it
+- **Team routes on the map:** routes of quests you both have, routes with some of each of your quests close together, and quests none of you has started. The game only shares a quest that nobody has accepted yet (Accept And Share), so the Team tab lists those under Take together
 - **One trip for all of you:** in the Team tab, a trip that covers quests from each of you, marked by whose they are. Share route sends exactly those stops
 - **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
 - **Your squad on the in-game map:** the green squares are never taken for you, and with a teammate in your squad they give their exact place, on your screen and on theirs
@@ -29,7 +29,7 @@ To run from source instead: install Python 3.12, then `setup.cmd`.
 - **Your route, your way:** every trip is listed at the top of the main screen and drawn on the map. Change route moves, skips or adds stops and picks the landing zones; clicking a stop, quest or landing zone on the map does the same. Your order stays until you change it, and Undo takes a change back
 - **Asks about quests close by:** when a quest of yours, of a teammate, or one you could accept lies close to the way ahead (`planner.nearby`), it asks if you want to add it. Nothing joins your trip until you say yes
 
-Positions, the names of your open quests and unlocked landing zones and shared routes go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
+Positions, the names of your open quests and unlocked landing zones, shared routes and your answers to them go through a free public message relay (EMQX, with Mosquitto as a spare). They are encrypted with a key that is only in the invite, so the relay sees scrambled data and your internet address. Nothing is sent unless you are in a team.
 
 ## A shared screen from Discord
 

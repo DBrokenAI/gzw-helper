@@ -228,3 +228,76 @@ def test_a_teammate_dropping_out_keeps_the_landing_zones(h, monkeypatch):
     h.team.secret = None                                        # you left the team: nobody can order it any more
     h.plan_key = None
     assert not there & {trip(h)[k]["name"] for k in ("lz", "out")}
+
+
+def test_taking_a_route_for_both_of_you(h, monkeypatch):
+    start(h)
+    both = {t: "active" for t in h.ids[:3]}
+    monkeypatch.setattr(h.team, "wants", lambda: both)
+    monkeypatch.setattr(h.team, "each", lambda: [both])
+    v = h.view()
+    r = v["plan"]["together"]["routes"]
+    assert r and {t for x in r if x["kind"] == "both" for p in x["route"] for t in p["tasks"]} == set(both)
+    assert trip(h, "team") == r[0]                              # the one in your list too
+    want = [xy(p) for p in r[-1]["route"]]
+    h.choose(len(r) - 1, r[-1]["region"], True)
+    assert [xy(p) for p in trip(h, "shared")["route"]] == want
+    h.undo()
+    assert not any(s.get("shared") for s in h.view()["plan"]["stops"])
+
+
+def test_a_route_with_quests_only_your_teammate_has(h, monkeypatch):
+    """Another level, another list: his quests are on the page with name and place, also ones you never saw."""
+    his = {h.ids[0]: "active"}
+    for t in h.ids:
+        h.state.d["tasks"].pop(t)
+    h.state.see_tasks({t: "active" for t in h.ids[1:]})
+    monkeypatch.setattr(h.team, "wants", lambda: his)
+    monkeypatch.setattr(h.team, "each", lambda: [his])
+    v = h.view()
+    r = next(r for r in v["plan"]["together"]["routes"] if r["kind"] == "mixed")
+    assert r["whose"][h.ids[0]] == "mate" and v["tasks"][h.ids[0]]["status"] == "theirs"
+    assert all(t in v["tasks"] for x in v["plan"]["together"]["routes"] for s in [x, *x["then"]] for t in s["tasks"] + s["pick_up"] + s["theirs"])
+    h.choose(v["plan"]["together"]["routes"].index(r), r["region"], True)
+    monkeypatch.setattr(h.team, "wants", lambda: {})            # he drops out: the route stays, and nothing of his is ticked
+    monkeypatch.setattr(h.team, "each", lambda: [])
+    v = h.view()
+    s = next(s for s in v["plan"]["stops"] if s.get("shared"))
+    assert sorted(map(xy, s["route"])) == sorted(map(xy, r["route"])) and not any(p["been"] for p in s["route"])
+    assert v["tasks"][h.ids[0]]["status"] == "theirs"
+
+
+def offer(h, code, rid="a1b2c3d4"):
+    h.team.secret, h.team.tell = "x", lambda extra=None: None
+    h.team._route("aaaaaaaaaaaa", [rid, code])
+
+
+@pytest.mark.parametrize("other", [False, True])
+def test_a_route_you_are_sent_never_changes_yours(h, other):
+    """Not before you accept, not after you decline, and Undo brings yours back."""
+    t = start(h)
+    if other:                                   # you are on a route from a teammate already
+        h.state.d["shared"] = share.unpack(share.pack(t), G)
+        h.plan_key = None
+    kind = "shared" if other else "held"
+    mine = [xy(p) for p in trip(h, kind)["route"]]
+    far = next(r for r in G["regions"] if r != t["region"] and sum(v["region"] == r and bool(v["spots"]) for v in G["tasks"].values()) > 2)
+    new = h.planner.plan({i: "active" for i, v in G["tasks"].items() if v["region"] == far and v["spots"]}, None, {})["stops"][0]
+    new["route"] = new["route"][:12]            # a code holds 20 stops at most
+    offer(h, share.pack(new))
+    v = h.view()
+    o, = v["plan"]["offers"]
+    assert [xy(p) for p in o["route"]] == [xy(p) for p in new["route"]] and all(x in v["tasks"] for p in o["route"] for x in p["tasks"])
+    assert all(v["tasks"][x]["status"] == "theirs" for p in o["route"] for x in p["tasks"] if x not in h.ids)
+    assert [xy(p) for p in trip(h, kind)["route"]] == mine and bool(h.state.d.get("shared")) == other
+    h.offered(o["id"], False)
+    assert not h.view()["plan"]["offers"] and [xy(p) for p in trip(h, kind)["route"]] == mine and not h.before
+    with pytest.raises(ValueError):
+        h.offered(o["id"], True)                # answered already
+    offer(h, share.pack(new))
+    assert not h.view()["plan"]["offers"]
+    offer(h, share.pack(new), "b1b2c3d4")
+    h.offered("b1b2c3d4", True)
+    assert [xy(p) for p in trip(h, "shared")["route"]] == [xy(p) for p in new["route"]] and not h.view()["plan"]["offers"]
+    h.undo()
+    assert [xy(p) for p in trip(h, kind)["route"]] == mine and bool(h.state.d.get("shared")) == other

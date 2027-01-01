@@ -72,6 +72,7 @@ class Team:
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
         self.secret, self.path, self.v = None, [], (0, 0)
         self.sent = {}
+        self.offers = {}                # {teammate: a route they sent that you have not answered}. Yours never changes by itself.
         old = state.d.get("team")
         if isinstance(old, str) and INVITE.fullmatch("GZWT1." + old):
             self._open(old)
@@ -96,7 +97,7 @@ class Team:
             self.tell({"bye": 1})
             links, self.links = self.links, []
             threading.Thread(target=lambda: (time.sleep(.5), [x.close() for x in links]), daemon=True).start()
-        self.secret, self.mates, self.route = None, {}, None
+        self.secret, self.mates, self.route, self.offers = None, {}, None, {}
 
     def _keep(self, secret):
         with self.state.lock:
@@ -154,7 +155,7 @@ class Team:
                 did = self.done()
                 if here and (q, lz, here, fly, did) != told or time.time() - told_at > 30:
                     told, told_at = (q, lz, here, fly, did), time.time()
-                    self.tell({"r": None, "d": did, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
+                    self.tell({"r": None, "a": self.answers(), "d": did, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
@@ -224,6 +225,26 @@ class Team:
             self.tell()
         return fresh
 
+    def answers(self):
+        """What you said to the routes you were sent, so the sender knows: [[route, 1 or 0]]."""
+        return [[k, int(v)] for k, v in list(self.state.d.get("answered", {}).items())[-7:]]
+
+    def answer(self, route, yes):
+        with self.lock:
+            self.offers = {w: o for w, o in self.offers.items() if o["id"] != route}
+        with self.state.lock:
+            self.state.d["answered"] = dict([*((k, v) for k, v in self.state.d.get("answered", {}).items() if k != route), (route, bool(yes))][-20:])
+        self.state.save()
+        self.tell({"r": None, "a": self.answers()})
+
+    def heard(self):
+        """What your teammates said to the route you sent: {"yes", "no", "wait"}, or None if you sent none."""
+        with self.lock:
+            if not self.route:
+                return None
+            said = [(m.get("a") or {}).get(self.route[0]) for m in self.mates.values() if time.time() - m["at"] < GONE]
+        return {"yes": said.count(True), "no": said.count(False), "wait": said.count(None)}
+
     def receive(self, raw):
         """Anyone can send bytes to a public channel, so only what the key opens counts, and that is checked too."""
         with self.lock:
@@ -261,6 +282,8 @@ class Team:
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
                 did = d.get("d")
                 self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d") or []
+                a = d.get("a")
+                self.mates[who]["a"] = {k: v == 1 for k, v in a[:7] if isinstance(k, str)} if isinstance(a, list) else (old or {}).get("a") or {}
                 if d.get("z") is not None:              # the landing zones they have unlocked
                     self.mates[who]["z"] = [z for z in d["z"][:120] if z in {l["name"] for l in self.guide["lz"]}]
                     f, names = d.get("f"), {l["name"] for l in self.guide["lz"]} | {"Base Camp"}
@@ -276,16 +299,19 @@ class Team:
         if hint:
             self.told(*hint)
         if r:
-            self._route(r)
+            self._route(who, r)
 
-    def _route(self, r):
-        if not (isinstance(r, list) and len(r) == 2 and all(isinstance(x, str) for x in r)) or r[0] == self.state.d.get("shared_id"):
+    def _route(self, who, r):
+        """A route a teammate sent is only an offer: your own stays until you accept it. Asked once, also when it is sent again."""
+        if not (isinstance(r, list) and len(r) == 2 and all(isinstance(x, str) for x in r)) or not re.fullmatch(r"[0-9a-f]{8}", r[0]):
+            return
+        if r[0] in self.state.d.get("answered", {}) or r[0] == self.state.d.get("shared_id") or self.offers.get(who, {}).get("id") == r[0]:
             return
         route = share.unpack(r[1], self.guide)
         if route:
-            with self.state.lock:           # once: a route you removed stays removed
-                self.state.d["shared"], self.state.d["shared_id"] = route, r[0]
-            self.state.save()
+            with self.lock:
+                if self.secret:
+                    self.offers = {**self.offers, who: {"id": r[0], "route": route}}        # their newest one counts
 
     def wants(self):
         """Every quest a teammate who is here is on or could accept."""
@@ -296,6 +322,11 @@ class Team:
                     for t, s in (m.get("q") or {}).items():
                         out[t] = "active" if "active" in (s, out.get(t)) else s
         return out
+
+    def each(self):
+        """The open quests of each teammate who is here: [{quest: status}]."""
+        with self.lock:
+            return [dict(m["q"]) for m in self.mates.values() if time.time() - m["at"] < GONE and m.get("q")]
 
     def finished(self):
         """Places where a teammate's own quest is done, as their helper tells it: {"quest@x,y"}."""
@@ -320,4 +351,4 @@ class Team:
             now = time.time()
             mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
-            return {"on": bool(self.secret), "up": any(x.up for x in self.links), "mates": mates, "route": self.state.d.get("shared_id")}
+            return {"on": bool(self.secret), "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard()}

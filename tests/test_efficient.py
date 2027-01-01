@@ -7,6 +7,7 @@ from math import hypot
 import pytest
 
 from gzwhelper import app, planner
+from test_route import G
 
 KAPTEI = "like-a-boss-kapteis-glock-17"
 far = lambda a, b: hypot(a["x"] - b["x"], a["y"] - b["y"])
@@ -71,3 +72,52 @@ def test_what_you_chose_yourself_is_not_questioned(helper):
     helper.change({"kind": "held", "do": "lz", "name": "Echo 4"})
     trip = helper.view()["plan"]["stops"][0]
     assert trip["lz"]["name"] == "Echo 4" and "shorter" not in trip
+
+
+def test_a_long_walk_becomes_a_flight_from_the_closest_landing_zone():
+    """On 2026-12-31 the next stop was 1.8 km away, with landing zones close to both ends."""
+    p = planner.Planner(G)
+    z = {k["name"]: k for k in p.lz}
+    a, b = max(((a, b) for a in p.lz for b in p.lz), key=lambda c: 15 < far(*c) < 25)
+    me = {"x": a["x"] + .6, "y": a["y"]}
+    stop = lambda d, **k: {"x": b["x"] + d, "y": b["y"], "been": False, "tasks": ["t"]} | k
+    trip = lambda *r, **k: {"over": False, "walk": True, "leave": None, "back": None, "lz": b, "route": list(r)} | k
+    t = p.fly(trip(stop(.5), stop(1.5)), me, base=[0, 0])
+    hop = t["route"][0]["hop"]
+    assert far(me, hop["from"]) == min(far(me, k) for k in p.lz) and hop["cells"] + planner.HOP <= hop["straight"]
+    assert "hop" not in t["route"][1]                           # round the corner you just walk
+    for k in range(1, 10):                                      # on the way to it the advice does not flip
+        step = {"x": me["x"] + (hop["from"]["x"] - me["x"]) * k / 9, "y": me["y"] + (hop["from"]["y"] - me["y"]) * k / 9}
+        now = p.fly(trip(stop(.5)), step, base=[0, 0])["route"][0]["hop"]
+        assert (now["from"]["name"], now["to"]["name"]) == (hop["from"]["name"], hop["to"]["name"])
+    there = {"x": hop["to"]["x"], "y": hop["to"]["y"]}
+    assert "hop" not in p.fly(trip(stop(.5)), there, base=[0, 0])["route"][0]          # landed
+    offer = lambda save: p.fly(trip(stop(.5), shorter={"now": 30, "save": save}), me, base=[0, 0]).get("shorter")
+    gain = hop["straight"] - hop["cells"]
+    assert not offer(gain + 1) and abs(offer(gain + 9)["save"] - 9) < .11             # a flight did that already
+    # a trip that starts with a flight: out of the closest one too, but not at base camp or in a finished trip
+    t = p.fly(trip(stop(.5), walk=False), me, base=[0, 0])
+    assert t["leave"]["name"] == hop["from"]["name"] and t["leave"]["near"]
+    assert "hop" not in p.fly(trip(stop(.5), walk=False, lz=a), None)["route"][0]      # no second helicopter right after landing
+    assert not p.fly(trip(stop(.5), walk=False), me, base=[me["x"], me["y"]])["leave"]
+    assert not p.fly(trip(stop(.5), walk=False, over=True), me, base=[0, 0])["leave"]
+    # a landing zone at an enemy outpost is not for waiting
+    foe = {"Cobra": {"x": hop["from"]["x"], "y": hop["from"]["y"], "owner": "enemy"}}
+    other = p.fly(trip(stop(.5)), me, foe, [0, 0])["route"][0].get("hop")
+    assert not other or other["from"]["name"] != hop["from"]["name"]
+
+
+def test_flying_between_stops_never_changes_the_route(helper):
+    helper.state.d["places"]["base"] = [133.9, 170.1]
+    helper.view()
+    helper.plan_key = None
+    trip = lambda: next(s for s in helper.view()["plan"]["stops"] if s.get("held"))
+    was = trip()
+    away = min((z for z in helper.planner.lz if min(far(z, p) for p in [was["lz"], *was["route"]]) > 12), key=lambda z: far(z, was["lz"]))
+    helper.state.d["left"] = 0
+    helper.state.see_position((away["x"], away["y"]))
+    helper.plan_key = None
+    now = trip()
+    assert [(p["x"], p["y"]) for p in now["route"]] == [(p["x"], p["y"]) for p in was["route"]]
+    assert (now["lz"]["name"], now["out"]["name"]) == (was["lz"]["name"], was["out"]["name"])
+    assert now["leave"]["name"] == away["name"] and now["leave"]["near"]

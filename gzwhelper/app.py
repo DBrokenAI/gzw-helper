@@ -31,7 +31,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.13"
+VERSION = "1.14"
 
 
 class Helper:
@@ -137,7 +137,8 @@ class Helper:
             built = {k: v["next"] - 1 for k, v in st.d["stations"].items()}
             fights = [dict(f) for f in st.d["fights"]]
             theirs = st.d.get("shared")
-        extra = {t for p in theirs["stops"] for t in p["tasks"]} if theirs else set()
+        offers = list(self.team.offers.items())         # routes you were sent and have not answered
+        extra = {t for r in (theirs, *(o["route"] for _, o in offers)) if r for p in r["stops"] for t in p["tasks"]}
         used = set(tasks) & set(g["tasks"])
         wants = self.team.wants()
         mates = {t for t, s in wants.items() if s == "active" and t in g["tasks"] and tasks.get(t) != "active"}
@@ -153,8 +154,8 @@ class Helper:
                 self.progress.codes(t, details[t]["spots"])
         been = self.visited(pos, {t for t, s in tasks.items() if s in ("active", "off")}, {t for t, s in tasks.items() if s in ("done", "failed")})
         now = [f for f in fights if time.time() - f["last"] < 600]
-        key = json.dumps([tasks, pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
-                          [z["state"] for z in self.planner.lz], sorted(been), theirs, sorted(wants.items()), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+        key = json.dumps([tasks, bool((g1 := self.watcher.track.live()) and g1.get("flying")), pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
+                          [z["state"] for z in self.planner.lz], sorted(been), theirs, [o["id"] for _, o in offers], sorted(wants.items()), self.team.each(), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
         if key != self.plan_key:            # planning only when something changed keeps the processor free
             self.plan_key, self.plan = key, self.planner.plan(tasks | {t: "active" for t in guests}, pos, have, details, goals, built, now, outposts, been, time.time(), keep=self.held(), guests=guests)
             self.hold(self.plan["stops"])
@@ -165,15 +166,22 @@ class Helper:
             trip = next((s for s in self.plan["stops"] if s.get("held") or not s["over"]), None)
             options = {t: "free" for t, s in tasks.items() if s == "available"} | {t: "mate" for t in mates} | {t: "own" for t, s in tasks.items() if s == "active"}
             self.near = self.planner.nearby(trip, options, pos, details, been | {f"{s['x']:.2f},{s['y']:.2f}" for s in self.state.d["trip"].get("skip", ())}, ask["no"]) if trip else []
-            both = wants and self.planner.team({t: tasks[t] for t in tasks if t in g["tasks"]}, wants, pos, have, details, goals, built, now, outposts, been, time.time())
+            mine, rest = {t: tasks[t] for t in tasks if t in g["tasks"]}, (pos, have, details, goals, built, now, outposts, been, time.time())
+            self.plan["together"] = same = self.planner.together(mine, self.team.each(), *rest)
+            both = next((t for t in same["routes"] if t["kind"] in ("both", "mixed")), None) or wants and self.planner.team(mine, wants, *rest)
             if both:
                 self.plan["stops"].insert(0, both)
             if theirs:
                 trip = self.planner.shared(theirs, tasks, pos, details, outposts, been, now)
                 key = self.plan["stops"]
                 key.insert(len(key) if trip["over"] else 0, trip)
+            self.plan["offers"] = [dict(self.planner.shared(o["route"], tasks, pos, details, outposts, been, now), id=o["id"], who=w) for w, o in offers]
+            air = self.watcher.track.live()
+            for s in [*self.plan["stops"], *self.plan["together"]["routes"], *self.plan["offers"]]:
+                self.planner.fly(s, None if air and air.get("flying") else pos, outposts, st.d["places"].get("base"))
         plan = self.plan
-        used |= {t for s in plan["stops"] for p in s["route"] for t in p["tasks"]}         # finished ones on your route too
+        used |= {t for s in [*plan["stops"], *plan["together"]["routes"]] for u in [s, *s["then"]] for t in u.get("theirs") or ()} | set(plan["together"]["fresh"])
+        used |= {t for s in [*plan["stops"], *plan["together"]["routes"]] for p in s["route"] for t in p["tasks"]}         # finished ones on your route too
         used |= {t for r in (st.d.get("trip"), theirs) for s in (r or {}).get("skip", ()) for t in s["tasks"]} | {q["task"] for q in self.near} | extra | {t for s in plan["stops"] for u in [s, *s["then"]] for t in u.get("theirs") or ()}
         items = {i for t in used for i in g["tasks"][t]["items"]} | set(have)
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
@@ -183,7 +191,7 @@ class Helper:
             "position": pos, "guess": pos and w.track.guess(), "away": w.away, "base": st.d["places"].get("base"), "order": self.order(), "steps": {t: {k: dict(v) for k, v in s.items()} for t, s in list(st.d["steps"].items())}, "left": st.d.get("left"), "tasks_read": st.d.get("tasks_read"), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
             "tasks": {t: dict(self.task(t, tasks.get(t) or ("theirs" if t in extra | mates else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
-            "keys": {k: g["keys"][k] for s in plan["stops"] for k in s["keys"]},
+            "keys": {k: g["keys"][k] for s in [*plan["stops"], *plan["together"]["routes"], *plan["offers"]] for k in s["keys"]},
             "lz_team": self.team.unlocked(), "undo": len(self.before), "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
             "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")}, "howto": HOWTO.d.get("made"),
         }
@@ -379,9 +387,9 @@ class Helper:
             out += [k for k, l in at.items() if all(l)]
         return out[:40]
 
-    def choose(self, i, region):
-        """You picked another trip: that one stays from now on."""
-        trip = self.plan["stops"][i]
+    def choose(self, i, region, together=False):
+        """You picked another trip: that one stays from now on. together: one of the routes for all of you."""
+        trip = (self.plan["together"]["routes"] if together else self.plan["stops"])[i]
         if trip["region"] != region:                    # the plan just changed
             raise ValueError
         if trip.get("team"):                            # worked out anew all the time: the one you take stays as it is
@@ -392,6 +400,18 @@ class Helper:
             self.hold([trip])
             self.state.d["asked"] = {"add": {}, "no": {}}
             self.plan_key = None
+
+    def offered(self, route, yes):
+        """Your answer to a route a teammate sent. Only a yes puts it in place of yours, and Undo brings yours back."""
+        o = next((o for o in self.team.offers.values() if o["id"] == route), None)
+        if not o:
+            raise ValueError
+        if yes:
+            with self.state.lock:
+                self.remember()
+                self.state.d["shared"], self.plan_key = o["route"], None
+        self.team.answer(route, yes)
+        self.plan_key = None
 
     def visited(self, pos, active=(), ended=()):
         """Stops that are done, so the trip moves on by itself. With steps of your own quests that is when
@@ -615,7 +635,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
@@ -648,6 +668,9 @@ def handler(helper, port=PORT):
                 if self.path == "/change":
                     helper.change(d)
                     return self.send(b"{}", "application/json")
+                if self.path == "/offer":
+                    helper.offered(str(d["id"]), d["yes"] is True)
+                    return self.send(b"{}", "application/json")
                 if self.path == "/undo":
                     helper.undo()
                     return self.send(b"{}", "application/json")
@@ -658,7 +681,7 @@ def handler(helper, port=PORT):
                     helper.progress.mark(h, "you") if d["done"] else helper.progress.clear(h)
                     return self.send(b"{}", "application/json")
                 if self.path == "/pick":
-                    helper.choose(int(d["i"]), d["region"])
+                    helper.choose(int(d["i"]), d["region"], bool(d.get("together")))
                     return self.send(b"{}", "application/json")
                 if self.path == "/report":
                     share.copy(report(helper))

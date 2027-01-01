@@ -85,18 +85,67 @@ def test_junk_and_old_messages_do_nothing(tmp_path):
     a.leave(), b.leave()
 
 
-def test_a_shared_route_arrives_once(tmp_path):
+def route_of(n=0, count=9):
+    ids = [t for t, v in G["tasks"].items() if v["spots"] and v["region"] != "Hideout"][n:n + count]
+    return Planner(G).plan({t: "active" for t in ids}, None, {})["stops"][0]
+
+
+def test_a_sent_route_is_only_an_offer(tmp_path):
     air = Air()
     a, b = two(tmp_path, air)
     a.start(), b.join(a.invite())
     b.tell()
-    ids = [t for t, v in G["tasks"].items() if v["spots"] and v["region"] != "Hideout"][:9]
-    trip = Planner(G).plan({t: "active" for t in ids}, None, {})["stops"][0]
-    assert a.send_route(share.pack(trip))
-    assert b.state.d["shared"]["region"] == trip["region"]
-    b.state.d["shared"] = None                  # removed by hand
-    a.tell()
-    assert b.state.d["shared"] is None
+    trip = route_of()
+    assert a.heard() is None and a.send_route(share.pack(trip))
+    assert not b.state.d.get("shared")          # what you are on stays
+    o, = b.view()["offers"]
+    assert o["who"] == a.me and b.offers[a.me]["route"]["region"] == trip["region"]
+    assert a.heard() == {"yes": 0, "no": 0, "wait": 1}
+    b.answer(o["id"], False)
+    assert a.heard() == {"yes": 0, "no": 1, "wait": 0}
+    a.tell(), b.tell()
+    assert not b.view()["offers"] and a.heard()["no"] == 1              # asked once, and the answer is not forgotten
+    a.send_route(share.pack(route_of(9)))
+    a.send_route(share.pack(route_of(20)))
+    o, = b.view()["offers"]                     # only their newest
+    assert a.heard()["wait"] == 1
+    b.answer(o["id"], True)
+    assert a.heard() == {"yes": 1, "no": 0, "wait": 0}
+    a.leave(), b.leave()
+    assert not b.offers
+
+
+def test_two_teammates_send_a_route_and_an_answer_survives_a_restart(tmp_path):
+    air = Air()
+    a, b = two(tmp_path, air)
+    c = Team(State(tmp_path / "c.json"), G, spot(155, 141), [("one", 1)], air.link)
+    a.start(), b.join(a.invite()), c.join(a.invite())
+    for t in (a, b, c):
+        t.tell()
+    a.send_route(share.pack(route_of())), c.send_route(share.pack(route_of(20)))
+    a.tell(), c.tell(), a.tell()
+    assert {o["who"] for o in b.view()["offers"]} == {a.me, c.me}
+    b.answer(b.offers[a.me]["id"], False)
+    assert [o["who"] for o in b.view()["offers"]] == [c.me] and a.heard()["no"] == 1 and c.heard()["no"] == 0
+    again = Team(State(tmp_path / "b.json"), G, spot(160, 141), [("one", 1)], air.link)
+    a.tell(), c.tell()
+    assert [o["who"] for o in again.view()["offers"]] == [c.me]
+    a.leave(), b.leave(), c.leave(), again.leave()
+
+
+def test_junk_offers_and_answers_do_nothing(tmp_path):
+    air = Air()
+    a, b = two(tmp_path, air)
+    a.start(), b.join(a.invite())
+    b.tell()
+    good = share.pack(route_of())
+    for bad in (["nothex!!", good], ["a1b2c3d4", "GZW1.nonsense"], [1, good], "x", ["a1b2c3d4"], ["a" * 400, good]):
+        a.tell({"r": bad})
+    a.tell({"a": "x"}), a.tell({"a": [["a1b2c3d4", "yes"]]}), a.tell({"a": [5]})
+    assert not b.offers and not b.state.d.get("shared")
+    b.state.d["shared_id"] = "a1b2c3d4"         # taken over from a version where it opened by itself
+    a.tell({"r": ["a1b2c3d4", good]})
+    assert not b.offers
     a.leave(), b.leave()
 
 

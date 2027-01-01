@@ -15,6 +15,7 @@ BACK = 5.0          # an outpost this close is a good place to come back to
 WHOLE = 20.0         # cells: this far apart, the steps of one quest still belong on one trip
 BESIDE = 2.5         # cells: a stop this close to you comes first, even if the whole round gets a bit longer
 DETOUR = 8.0        # how much further you may walk to take one, half that when already on foot
+HOP = 5.0           # cells of walking a helicopter between two stops has to save, or it is not worth waiting for
 BIG = 8.0           # cells of walking that make a trip worth securing one first
 WAYS = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"]
 
@@ -174,6 +175,7 @@ class Planner:
             return seen
         self.opens = {tid: len({guide["tasks"][t]["name"] for t in chain(tid, set())} - {guide["tasks"][tid]["name"]}) for tid in after if tid in guide["tasks"]}
         # Keys the source links to a quest. Each faction has its own copy of some quests, with the key of its own town.
+        self.hops = {}          # flights you were told to take, by where they bring you
         self.task_keys, named = {}, defaultdict(list)
         for tid, t in guide["tasks"].items():
             named[t["name"]].append(tid)
@@ -553,6 +555,112 @@ class Planner:
             s["theirs"], s["both"] = [t for t in ids if t not in mine], [t for t in ids if t in mine and t in theirs]
         return dict(best[1], team=True)
 
+    def _hop(self, a, b, zones, sticky=False):
+        """A helicopter from the landing zone closest to a to the one closest to b, if that saves a long walk.
+        sticky: a is you. The flight you are walking to stays, however the distances change on the way."""
+        near = lambda p: min(zones, key=lambda z: dist(p, z))
+        one, two, straight = near(a), near(b), dist(a, b)
+        walk = lambda p, q: dist(a, p) + dist(q, b)
+        need, key = HOP, (round(b["x"], 2), round(b["y"], 2))
+        if sticky and (old := self.hops.get(key)):
+            had = [z for n in old for z in zones if z["name"] == n]
+            if len(had) == 2 and walk(*had) <= walk(one, two) + 2 and straight - walk(*had) >= HOP - 2:
+                (one, two), need = had, HOP - 2
+        good = one["name"] != two["name"] and straight - walk(one, two) >= need
+        if sticky:
+            self.hops.pop(key, None)
+            if good:
+                self.hops[key] = one["name"], two["name"]
+        return {"from": dict(one, cells=round(dist(a, one), 1), way=way(a, one)), "to": two, "cells": round(walk(one, two), 1), "last": round(dist(two, b), 1),
+                "way": way(two, b), "straight": round(straight, 1)} if good else None
+
+    def fly(self, trip, pos=None, outposts={}, base=None):
+        """How to get about once you are out there. Stops and their order stay as they are. To the landing zone
+        of a trip you go from the one closest to you ("leave"), and a long walk to a stop becomes a flight ("hop")."""
+        foes = [o for o in outposts.values() if o["owner"] == "enemy"]
+        zones = [z for z in self.usable() if all(dist(z, o) > 2.5 for o in foes)] or self.usable()
+        for p in trip["route"]:
+            p.pop("hop", None)
+        camp = pos and base and hypot(pos["x"] - base[0], pos["y"] - base[1]) <= 2.5          # there you just order one
+        if trip["over"]:
+            return trip
+        if pos and base and not camp and not trip["walk"] and not trip["leave"] and dist(pos, trip["lz"]) > 4:
+            one = min(zones, key=lambda z: dist(pos, z))
+            if one["name"] != trip["lz"]["name"]:
+                trip["leave"] = dict(one, cells=round(dist(pos, one), 1), way=way(pos, one), near=True)
+        here, you = (pos, True) if trip["walk"] and pos else (None, False)          # just landed: nobody flies on at once
+        if trip["back"] and trip["back"]["take"]:
+            here, you = trip["back"], False
+        for p in (p for p in trip["route"] if not p["been"]):
+            if hop := here and self._hop(here, p, zones, you):
+                p["hop"] = hop
+            here, you = p, False
+        if s := trip.get("shorter"):        # the shorter order has flights of its own: compare what you really walk
+            less, a = 0, pos if trip["walk"] else None
+            for b in (s := dict(s)).pop("via", ()):
+                if hop := a and self._hop(a, b, zones):
+                    less += hop["straight"] - hop["cells"]
+                a = b
+            now = s["now"] - sum(p["hop"]["straight"] - p["hop"]["cells"] for p in trip["route"] if "hop" in p)
+            best = s["now"] - s["save"] - less
+            trip["shorter"] = s | {"now": round(now, 1), "save": round(now - best, 1)}
+            if now - best <= max(4, .1 * now):
+                del trip["shorter"]
+        return trip
+
+    def unshared(self, t):
+        """Why the game does not let a squad share this quest (patch 0.4.5.0), "maybe" if that is not sure, or None."""
+        v = self.g["tasks"][t]
+        if v["type"] == "Long Term Contract":
+            return "long-term contract"
+        if t.startswith("chameleon-"):
+            return "Chameleon quest"
+        if t == "hazardous-treasures":
+            return "the game leaves this one out"
+        if v["region"] in ("Pha Lang", "Nam Thaven", "Kiu Vongsa"):
+            return "starter town quest"
+        return "maybe" if t.startswith("like-a-boss-") else None        # boss kills are left out, but these may not count as that
+
+    def together(self, mine, mates, *rest):
+        """Routes that help all of you. mine: {id: status}, mates: the same for each teammate. First the ones made
+        only of quests you are all on ("both"): one walk, and everyone is finished. At another level your teammate has
+        other quests, so then come the ones with some of yours and some of theirs close together ("mixed"), and last
+        quests that one of you started and another still has to accept ("accept"). whose: {quest: "both", "you" or "mate"}.
+        Quests none of you has started are the only ones a squad can share in the game ("share"). fresh: {quest: None,
+        or why the game does not share it}, also the ones without a place on the map."""
+        on, accept, common = ("active", "available"), {}, {}
+        for t, s in mine.items() if mates else ():
+            all_ = [s, *(m.get(t) for m in mates)]
+            if t in self.g["tasks"] and all(x in on for x in all_) and "active" in all_:
+                common[t] = "active" if all(x == "active" for x in all_) else "available"
+                if common[t] == "available":
+                    accept[t] = "you" if s == "available" else "mate"
+        fresh = {t: self.unshared(t) for t, s in mine.items() if mates and s == "available" and t in self.g["tasks"] and all(m.get(t) == "available" for m in mates)}
+        yours = {t for t, s in mine.items() if s == "active" and t in self.g["tasks"]}
+        other = {t for m in mates for t, s in m.items() if s == "active" and t in self.g["tasks"]}
+        whose = lambda t: "both" if t in common or t in fresh else "you" if t in yours else "mate"
+        out, placeless, seen = [], [], []
+        # Each kind on its own, or a quest you still have to accept hides behind one beside it.
+        for kind, part in (("both", {t: s for t, s in common.items() if s == "active"}), ("share", {t: "available" for t, why in fresh.items() if why in (None, "maybe")}), ("mixed", dict.fromkeys(yours | other, "active") if yours and other else {}),
+                           ("accept", {t: s for t, s in common.items() if s == "available"})):
+            plan, new = self.plan(part, *rest) if part else {"stops": [], "placeless": []}, []
+            if kind == "both":
+                placeless = plan["placeless"]
+            for trip in (t for t in plan["stops"] if not t["over"]):
+                here = {t for p in trip["route"] for t in p["tasks"]}
+                if kind == "mixed" and (not here & yours or not all(here & {t for t, s in m.items() if s == "active"} for m in mates) or here in seen or all(common.get(t) == "active" for t in here)):
+                    continue                # no use to one of you, or nearly the same as one above
+                seen.append(here)
+                for s in [trip, *trip["then"]]:
+                    ids = s["tasks"] + s["pick_up"]
+                    s["tasks"], s["pick_up"] = ([t for t in ids if mine.get(t) == k] for k in on)
+                    s["theirs"], s["both"] = [t for t in ids if mine.get(t) not in on], [t for t in ids if t in common or t in fresh]
+                new.append(dict(trip, team=True, kind=kind, whose={t: whose(t) for t in here}, accept={t: accept[t] for t in here if t in accept}))
+            if kind == "mixed":             # a good deal for the one of you who gets the least out of it comes first
+                new.sort(key=lambda r: -min(sum(w in ("both", k) for w in r["whose"].values()) for k in ("you", "mate")))
+            out += new[:3]
+        return {"routes": out, "placeless": placeless, "fresh": fresh}
+
     @staticmethod
     def _twice(g, steps):
         """You come back to this place for g: an earlier step is here too, and one in between is somewhere else."""
@@ -613,14 +721,14 @@ class Planner:
             order, best = way_from(first or pos)
             best += dist(pos, first) if first else 0
         if keep:
-            best_lz = lz
+            best_lz, via = lz, [{"x": p["x"], "y": p["y"]} for p in order]
             lz = next((z for z in yours if z["name"] == keep["lz"]), lz)
             order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits, keep.get("mine"))
             # Your route never changes by itself. Is there a clearly shorter one, you are asked.
             here = pos if trip["walk"] else lz
             kept = (dist(here, first) + walked(first, order)) if first else walked(here, order)
             if not trip["over"] and not (keep.get("mine") or keep.get("lz_mine") or keep.get("out")) and kept - best > max(4, .1 * kept):
-                trip["shorter"] = {"save": round(kept - best, 1), "now": round(kept, 1), "lz": None if trip["walk"] else best_lz["name"]}
+                trip["shorter"] = {"save": round(kept - best, 1), "now": round(kept, 1), "lz": None if trip["walk"] else best_lz["name"], "via": via}
         if trip["walk"] and not first and not (keep and keep["order"]) and dist(pos, order[0]) > BESIDE:
             for p in sorted((p for p in order if dist(pos, p) <= BESIDE), key=lambda p: dist(pos, p)):
                 rest = [q for q in order if q is not p]

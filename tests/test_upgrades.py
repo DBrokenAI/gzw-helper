@@ -178,3 +178,81 @@ def test_data_from_before_the_marks_is_built_again_at_once(tmp_path, monkeypatch
     u.d["checked"] = u.d["full"] = time.time()
     assert u.look() and len(calls) == 1
     assert not u.look() and len(calls) == 1
+
+
+def test_routes_of_quests_you_both_have():
+    p = Planner(G)
+    a, b, c, d = spots("Tiger Bay", 4)
+    far = spots("Kiu Vongsa", 1)[0]
+    mine = {a: "active", b: "active", c: "available", far: "active", d: "available"}
+    got = p.together(mine, [{a: "active", c: "active", far: "active", d: "available", "timber": "active"}], None, {})
+    on = lambda r: {t for q in r["route"] for t in q["tasks"]}
+    of = lambda k, l=got["routes"]: [r for r in l if r["kind"] == k]
+    assert got["routes"] == of("both") + of("share") + of("mixed") + of("accept")
+    assert set().union(*map(on, of("both"))) == {a, far} and not any(r["accept"] for r in of("both"))
+    assert set().union(*map(on, of("accept"))) == {c} and all(r["accept"] == {c: "you"} for r in of("accept"))
+    assert set().union(set(), *map(on, of("share"))) == {d} - {t for t in [d] if p.unshared(t)}        # neither of you took it
+    for r in got["routes"]:
+        assert {t for s in [r, *r["then"]] for t in s["tasks"] + s["pick_up"] + s["theirs"]} >= on(r) and r["lz"] and r["out"]
+    half = p.together({b: "active"}, [{b: "available"}], None, {})["routes"]
+    assert half and half[0]["accept"] == {b: "mate"}
+    assert p.together(mine, [], None, {})["routes"] == []
+    three = p.together(mine, [{a: "active", far: "active"}, {a: "active"}], None, {})["routes"]
+    assert set().union(*map(on, of("both", three))) == {a}                  # all of you, not just two
+
+
+def test_a_teammate_at_another_level():
+    """Nothing in common: yours and theirs on one route where they lie close together, and it says whose is whose."""
+    p = Planner(G)
+    a, b = spots("Tiger Bay", 2)
+    far = spots("Kiu Vongsa", 1)[0]
+    r, = p.together({a: "active"}, [{b: "active", far: "active"}], None, {})["routes"]
+    assert r["kind"] == "mixed" and r["whose"] == {a: "you", b: "mate"} and {t for q in r["route"] for t in q["tasks"]} == {a, b}
+    assert {t for s in [r, *r["then"]] for t in s["theirs"]} == {b} and {t for s in [r, *r["then"]] for t in s["tasks"]} == {a}
+    assert p.together({a: "active"}, [{far: "active"}], None, {})["routes"] == []       # the other side of the island: no route for both
+    assert p.together({a: "active"}, [{b: "active"}, {far: "active"}], None, {})["routes"] == []        # of no use to the third
+
+
+def test_every_pair_of_levels_gets_sound_routes():
+    """Early, middle and late quests against each other, for every faction's town."""
+    import random
+    p, rnd = Planner(G), random.Random(7)
+    ids, found = [t for t, v in G["tasks"].items() if v["region"] != "Hideout"], 0
+    step = len(ids) // 4
+    for i in range(4):
+        for j in range(4):
+            mine = dict.fromkeys(rnd.sample(ids[i * step:(i + 1) * step], 9), "active")
+            his = dict.fromkeys(rnd.sample(ids[j * step:(j + 1) * step], 9), "active")
+            for r in p.together(mine, [his], {"x": 150, "y": 140}, {})["routes"]:
+                here = {t for q in r["route"] for t in q["tasks"]}
+                found += 1
+                assert here & set(mine) and here & set(his) and here <= set(mine) | set(his) and set(r["whose"]) == here
+                assert all((r["whose"][t] == "both") == (t in mine and t in his) for t in here)
+                p.fly(r, {"x": 150, "y": 140}, {}, [133.9, 170.1])
+    assert found >= 10
+
+
+def test_what_you_can_start_together():
+    """The game shares only quests nobody has accepted, and some kinds never."""
+    p = Planner(G)
+    a, b, c = [t for t in spots("Tiger Bay", 30) if not p.unshared(t)][:3]
+    long = next(t for t, v in G["tasks"].items() if v["type"] == "Long Term Contract")
+    town = next(t for t, v in G["tasks"].items() if v["region"] == "Nam Thaven" and v["type"] == "Side Quest")
+    boss, cham = "like-a-boss-burans-ak-74n", "chameleon-m700-gc"
+    bare = next(t for t, v in G["tasks"].items() if not v["spots"] and not v["mark"] and v["region"] and p.unshared(t) is None)
+    mine = dict.fromkeys([a, b, c, long, town, boss, cham, bare], "available")
+    got = p.together(mine, [mine | {b: "active"}], None, {})
+    assert got["fresh"][a] is None and got["fresh"][bare] is None and got["fresh"][boss] == "maybe" and b not in got["fresh"]
+    assert all(got["fresh"][t] not in (None, "maybe") for t in (long, town, cham))
+    at = {k: {t for r in got["routes"] if r["kind"] == k for q in r["route"] for t in q["tasks"]} for k in ("share", "accept")}
+    assert {a, c} <= at["share"] and not at["share"] & {b, long, town, cham} and at["accept"] == {b}
+    lone = dict(mine)
+    del lone[a]                                 # not on their list: finished, started or not unlocked
+    assert a not in p.together(mine, [mine, lone], None, {})["fresh"] and p.together(mine, [], None, {})["fresh"] == {}
+
+
+def test_a_mixed_route_has_something_of_one_of_you():
+    p = Planner(G)
+    a, b, c = spots("Tiger Bay", 3)
+    for r in p.together({a: "active", b: "active"}, [{a: "active", b: "active", c: "active"}], None, {})["routes"]:
+        assert r["kind"] != "mixed" or set(r["whose"].values()) != {"both"}
