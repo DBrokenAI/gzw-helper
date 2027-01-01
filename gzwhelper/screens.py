@@ -16,10 +16,9 @@ def at_camp(frame):
     """With the menu open: are you in base camp? Only there the bar at the top has all seven tabs.
     None when that cannot be seen."""
     s = scale_of(frame)
-    gray = frame[int(42 * s):int(70 * s)].min(axis=2)
 
     def words(i):               # white letters stand out from what is behind them, a bright sky does not
-        part = gray[:, int((TAB_X0 + i * TAB_W + 30) * s):int((TAB_X0 + (i + 1) * TAB_W - 30) * s)]
+        part = frame[int(42 * s):int(70 * s), int((TAB_X0 + i * TAB_W + 30) * s):int((TAB_X0 + (i + 1) * TAB_W - 30) * s)].min(axis=2)
         return .02 < float((part > max(130, float(np.median(part)) + 60)).mean()) < .3
     a, b = words(5), words(6)
     return a if a == b else None            # one of them is covered, by an open bag or a bright sky
@@ -29,7 +28,7 @@ def active_tab(frame):
     """Name of the open tab, or None when the menu isn't showing."""
     s = scale_of(frame)
     y0, y1 = int(LINE_Y[0] * s), int(LINE_Y[1] * s)
-    gray = frame[y0:y1].astype(np.float32).min(axis=2)
+    gray = frame[y0:y1].min(axis=2)
     for bright in (200, 130):           # on a small screen the line is thin and looks grey
         best = []
         for i, name in enumerate(TABS):

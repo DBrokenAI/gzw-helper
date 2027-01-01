@@ -12,10 +12,10 @@ Windows 10 or 11, with the game set to English. Any screen size or shape, full s
 3. The first start gets the map and quest data by itself, which takes about a minute
 
 It starts empty and learns that player's progress from their own screen. Its data is in `%LOCALAPPDATA%\GrayZoneHelper\data`; to take progress along, copy `state.json` there while the helper is closed.
-From 1.7 on the .exe updates itself: it looks for a new release every minute (a few kilobytes), fetches it, at full speed when the game is closed and at 4 MB a second at most while you play, checks it against GitHub's checksum and swaps it in the next time the helper opens, or at once with Restart now. Progress stays.
+From 1.7 on the .exe updates itself: it looks for a new release every minute (a few kilobytes), fetches it, at full speed when the game is closed and at 4 MB a second at most while you play, checks it against GitHub's checksum and swaps it in the next time the helper opens, or at once with Update. Progress stays.
 
 To build the .exe: `.venv\Scripts\python.exe -m pip install pyinstaller==6.22.3`, then `.venv\Scripts\python.exe -m PyInstaller tools/helper.spec --noconfirm`.
-To run from source instead: install Python 3.12, then `setup.cmd`.
+To run from source instead: install Python 3.12, then `setup.cmd`. That copy updates with one click too: Update pulls the new version (with git, or as a ZIP when the copy has no `.git`), fetches new parts if it needs any, checks that it loads and opens the helper again. If anything fails, the old version is put back. A copy with changes of your own is left alone.
 
 ## Playing together
 

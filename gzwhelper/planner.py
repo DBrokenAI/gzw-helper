@@ -584,6 +584,15 @@ class Planner:
         camp = pos and base and hypot(pos["x"] - base[0], pos["y"] - base[1]) <= 2.5          # there you just order one
         if trip["over"]:
             return trip
+        nxt = next((p for p in trip["route"] if not p["been"]), None)
+        if nxt and pos and base and not camp and not trip["walk"] and not (trip["back"] and trip["back"]["take"]):
+            # The trip's landing zone is the way in. Once you did a stop you are out there, and before that it has
+            # to save a real walk: never back to a landing zone when the next stop is closer on foot.
+            saves = dist(pos, nxt) - min(dist(pos, z) for z in zones) - dist(trip["lz"], nxt)
+            if any(p["been"] for p in trip["route"]) or saves < HOP:
+                trip["walk"], trip["leave"] = True, None
+                trip.pop("shorter", None)           # was reckoned from the landing zone
+                nxt["cells"], nxt["way"] = round(dist(pos, nxt), 1), way(pos, nxt)
         if pos and base and not camp and not trip["walk"] and not trip["leave"] and dist(pos, trip["lz"]) > 4:
             one = min(zones, key=lambda z: dist(pos, z))
             if one["name"] != trip["lz"]["name"]:

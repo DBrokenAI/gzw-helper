@@ -136,7 +136,7 @@ class Team:
     # ---- talking
     def _talk(self, stop):
         """Five times a second while you move or turn, every five seconds otherwise."""
-        before, full, told, told_at = None, 0, None, 0
+        before, full, told, told_at, asked = None, 0, None, 0, 0
         while not stop.wait(TICK):
             try:
                 g = self.place()
@@ -149,10 +149,10 @@ class Team:
                     before = now
                     self.tell({"r": None})
                 # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
-                q, here = self.quests(), {i for i, m in list(self.mates.items()) if m["at"]}
-                lz, o = self.zones(), self.order()
+                if time.time() - asked >= 1:            # these change now and then, not five times a second
+                    asked, q, lz, did = time.time(), self.quests(), self.zones(), self.done()
+                here, o = {i for i, m in list(self.mates.items()) if m["at"]}, self.order()
                 fly = o and (o[0], o[1], round(o[2] / 4))
-                did = self.done()
                 if here and (q, lz, here, fly, did) != told or time.time() - told_at > 30:
                     told, told_at = (q, lz, here, fly, did), time.time()
                     self.tell({"r": None, "a": self.answers(), "d": did, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})

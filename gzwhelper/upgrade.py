@@ -10,10 +10,11 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
-from .paths import FROZEN, HOME
+from .paths import CODE, FROZEN, HOME
 
 FILES = "https://github.com/DBrokenAI/gzw-helper/releases/download/"
 ME = Path(sys.executable)
@@ -32,6 +33,7 @@ def numbers(version):
 class Upgrade:
     def __init__(self, mine, exe=ME, home=HOME, frozen=FROZEN):
         self.mine, self.exe, self.on, self.restart = mine, Path(exe), frozen, False
+        self.lock, self.hurry = threading.RLock(), False        # hurry: you pressed Update and are waiting for it
         self.dir = home / "data" / "update"
         self.new, self.note = self.dir / "new.exe", self.dir / "new.json"
         self.old = self.exe.with_name(self.exe.stem + ".old.exe")
@@ -47,6 +49,10 @@ class Upgrade:
 
     def fetch(self, version, asset, get=None, runs=None, playing=playing):
         """asset: what GitHub says about the file. True when it is ready."""
+        with self.lock:
+            return self._fetch(version, asset, get, runs, playing)
+
+    def _fetch(self, version, asset, get, runs, playing):
         have = self.ready()
         if not self.on or have and have["version"] == version:
             return bool(have)
@@ -71,7 +77,7 @@ class Upgrade:
                     now = time.time()
                     if now - seen > 1:              # you may open the game meanwhile
                         slow, seen = playing(), now
-                    if slow:
+                    if slow and not self.hurry:
                         time.sleep(max(0, len(block) / SPEED - (now - t)))
                     t = time.time()
             if n != size or "sha256:" + sha.hexdigest() != digest:
@@ -124,7 +130,7 @@ class Upgrade:
         return True
 
     def start(self):
-        subprocess.Popen([str(self.exe), *sys.argv[1:]], env=self.env(GZW_AFTER=str(os.getpid())), close_fds=True)
+        subprocess.Popen([str(self.exe), *([] if self.on else ["-m", "gzwhelper.app"]), *sys.argv[1:]], cwd=None if self.on else CODE, env=self.env(GZW_AFTER=str(os.getpid())), close_fds=True)
 
     def opened(self):
         """This version runs, so the one before can go. Its last bit may still be closing."""

@@ -186,3 +186,77 @@ def test_real_ticks_in_the_quest_panel():
     p = readers.read_task_panel(readers.lines(Ocr(threads=2), f, readers.TASK_PANEL), TaskMatcher(guide["tasks"]), "CSI", {t["region"] for t in guide["tasks"].values()}, frame=f)
     assert p["task"] == "business-or-pleasure"
     assert [(t[:11], on) for t, on in p["boxes"]] == [("Search Pha ", True), ("Access the ", True), ("Retrieve th", False), ("Extract the", False)], p
+
+
+# What the game wrote in the raids of 2026-12-31.
+STATIONS = {"cryptic-signals": ("Cryptic Signals", [{"text": f"Transfer the data from the {n} station", "x": x, "y": 156, "n": i} for i, (n, x) in enumerate((("first", 130), ("second", 132), ("third", 133)), 1)])}
+CACHE = "Locate the cache and report back to Gunny"
+CACHES = [{"text": CACHE, "x": x, "y": y, "n": i, "exact": True} for i, (x, y) in enumerate(((135.85, 147.44), (134.74, 149.35), (138.08, 148.46), (138.55, 146.36)), 1)]
+
+
+@pytest.mark.parametrize("words", ["Transfer the data from the third stati..", "Transfer the data from the third stati..."])
+def test_steps_that_differ_by_one_word(words):
+    assert [g["n"] for g in toast(said("Cryptic Signals", "Objective completed:", words), STATIONS)] == [3]
+    assert not toast(said("Cryptic Signals", "Objective completed:", "Transfer the data from the"), STATIONS)           # could be any of them
+
+
+def test_task_completed_finishes_all_of_it(tmp_path):
+    """The last step is never announced on its own, and until 2026-12-31 this was overlooked."""
+    assert toast(said("Cryptic Signals", "Task completed"), STATIONS) == [{"task": "cryptic-signals", "whole": True}]
+    p, steps = Progress(State(tmp_path / "s.json")), [dict(g, task="cryptic-signals") for g in STATIONS["cryptic-signals"][1]]
+    p.complete("cryptic-signals", 1)
+    assert p.whole("cryptic-signals") and all(p.done(g) for g in steps) and not p.done(dict(steps[0], task="other"))
+    p.panel("cryptic-signals", [[steps[0]["text"], False]])             # taken again: the Tasks screen has the last word
+    assert not any(p.done(g) for g in steps)
+
+
+def test_a_message_of_another_quest_in_the_row():
+    on = {"market-research-x": ("Market Research X", [{"text": "Locate the box of samples"}])}
+    names = {"Market Research IX", "Market Research X", "Market Research XI"}
+    assert toast(said("Market Research X", "Objective completed:", "Locate the box of samples"), on, names)
+    for other in ("Market Research IX", "Market Research XI"):
+        assert not toast(said(other, "Objective completed:", "Locate the box of samples"), on, names)
+        assert not toast(said(other, "Task completed"), on, names)
+
+
+def test_four_caches_are_four_steps(tmp_path):
+    from gzwhelper.progress import twins
+    p, task = Progress(State(tmp_path / "s.json")), "cache-report-iii"
+    steps = twins(CACHES)
+    left = lambda: [s["n"] for s in steps if not p.done(dict(s, task=task))]
+    at = lambda x, y, **k: {"x": x, "y": y, "off": 20} | k
+    g = toast(said("Cache Report III", "Objective completed:", "Locate the cache and report back to.."), {task: ("Cache Report III", steps)})[0]
+    assert all(s["twin"] for s in steps) and not any(s.get("twin") for s in twins(STATIONS["cryptic-signals"][1]))
+    assert not p.which(g, steps, None) and not p.which(g, steps, at(100, 100)) and not p.which(g, steps, at(134.7, 149.3, lost=True))
+    p.mark(p.which(g, steps, at(134.9, 149.2)), "notice")
+    assert left() == [1, 3, 4]
+    p.map([dict(s, task=task) for s in steps], [(138.08, 148.46)], [])              # a tick on the map is for that place alone
+    assert left() == [1, 4]
+    p.panel(task, [[CACHE, True], [CACHE, False], [CACHE, True], [CACHE, False]], steps=steps)
+    assert left() == [2, 4]
+    p.panel(task, [[CACHE, False]], steps=steps)                                    # not all in view: that says nothing
+    assert left() == [2, 4]
+    p.clear(dict(steps[0], task=task))
+    assert left() == [1, 2, 4]
+
+
+def test_one_message_ticks_one_cache(tmp_path, monkeypatch):
+    """It stays on screen for seconds and is read several times, with two dots at the end or three."""
+    from types import SimpleNamespace as N
+    from gzwhelper import watcher
+    from gzwhelper.progress import twins
+    w, state = watcher.Watcher.__new__(watcher.Watcher), State(tmp_path / "s.json")
+    state.d["tasks"]["c"] = {"status": "active", "at": 1}
+    w.state, w.progress, w.guide, w._said, w._twin, w.notes_dir = state, Progress(state), {"tasks": {"c": {"name": "Cache Report III"}}}, {}, {}, tmp_path / "n"
+    here = {"x": 135.85, "y": 147.44, "off": 15}
+    w.steps_of, w.track = lambda t: twins(CACHES), N(guess=lambda: here)
+    show = lambda now, *words: (monkeypatch.setattr(watcher.readers, "lines", lambda *a: said(*words)), w.message(None, now, np.zeros((40, 40, 3), np.uint8)))
+    left = lambda: [s["n"] for s in CACHES if not w.progress.done(dict(s, task="c"))]
+    for i, end in enumerate(("to..", "to...", "t..", "to..")):
+        show(100 + i, "Cache Report III", "Objective completed:", "Locate the cache and report back " + end)
+    assert left() == [2, 3, 4]
+    here.update(x=134.74, y=149.35)
+    show(200, "Cache Report III", "Objective completed:", "Locate the cache and report back to..")
+    assert left() == [3, 4]
+    show(300, "Cache Report III", "Task completed")
+    assert left() == []

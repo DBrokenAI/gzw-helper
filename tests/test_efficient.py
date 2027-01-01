@@ -121,3 +121,26 @@ def test_flying_between_stops_never_changes_the_route(helper):
     assert [(p["x"], p["y"]) for p in now["route"]] == [(p["x"], p["y"]) for p in was["route"]]
     assert (now["lz"]["name"], now["out"]["name"]) == (was["lz"]["name"], was["out"]["name"])
     assert now["leave"]["name"] == away["name"] and now["leave"]["near"]
+
+
+def test_out_on_a_trip_it_never_sends_you_back_to_its_first_landing_zone():
+    """On 2026-12-31 the next stop was 940 m north. The advice: fly south first, then walk 1.9 km."""
+    p = planner.Planner(G)
+    z = {k["name"]: k for k in p.lz}
+    for k in p.lz:
+        k["state"] = "open" if k["name"] in ("Delta 4", "Echo 1", "Echo 4") else "locked"
+    me, base = {"x": 131.99, "y": 144.29}, [133.9, 170.1]
+    stop = lambda x, y, been=False: {"x": x, "y": y, "been": been, "tasks": ["t"], "cells": 19.5, "way": "north"}
+    trip = lambda *r, **k: {"over": False, "walk": False, "leave": None, "back": None, "lz": z["Delta 4"], "route": list(r)} | k
+    left = [stop(130.34, 153.23), stop(131.88, 156.54), stop(127.75, 154.5)]
+    for done in ([stop(131.77, 143.75, True)], []):             # also before the first stop: it saves no walking
+        t = p.fly(trip(*map(dict, left), *done, shorter={"save": 9, "now": 30}), me, base=base)
+        assert t["walk"] and not t["leave"] and "shorter" not in t and not any(s.get("hop") for s in t["route"][:1])
+        assert (t["route"][0]["cells"], t["route"][0]["way"]) == (9.1, "north")
+        assert [(s["x"], s["y"]) for s in t["route"]] == [(s["x"], s["y"]) for s in left + done]
+    # far away it is still a flight, from the closest landing zone to the one closest to the stop
+    t = p.fly(trip(*map(dict, left), stop(137, 147, True)), {"x": 135.5, "y": 133}, base=base)
+    assert (t["route"][0]["hop"]["from"]["name"], t["route"][0]["hop"]["to"]["name"]) == ("Delta 4", "Echo 4")
+    # at base camp, or with an outpost to take first, the trip starts as planned
+    assert not p.fly(trip(*map(dict, left)), {"x": base[0], "y": base[1]}, base=base)["walk"]
+    assert not p.fly(trip(*map(dict, left), back={"take": True, "x": 130, "y": 150}), me, base=base)["walk"]

@@ -456,14 +456,14 @@ function doAt(s,p,id){if(p.ns?.[id]){const l=spotsOf(S.tasks[id]).filter(g=>p.ns
   return l.length?l:[{text:t.goals[0]||t.summary}]}
 // Is a step finished, and how does the helper know? The game's own word, a guess after you left the place, or you said so.
 const plainT=t=>t.toLowerCase().replace(/[^a-z0-9]/g,''),HOW={map:'Ticked on your in-game map',tasks:'Ticked in your Tasks',notice:'The game said so',you:'You said so',reach:'You got there',after:'Not needed any more, you are past that door',left:'You were there'};
-const doneHow=(id,g)=>{const m=S.steps?.[id],h=m&&(m[plainT(g.text)]||(g.x!=null&&m[plainT(g.text)+'@'+g.x.toFixed(2)+','+g.y.toFixed(2)]))||null;return h&&h.how!=='left'?h:null};
+const doneHow=(id,g)=>{const m=S.steps?.[id],h=m&&(m[plainT(g.text)]||(g.x!=null&&m[plainT(g.text)+'@'+g.x.toFixed(2)+','+g.y.toFixed(2)])||m['*'])||null;return h&&h.how!=='left'?h:null};
 // How sure a place is, in words. The mark on the game's own map is only the general place of a quest.
 const SURE={checked:['ok','Checked: the game data and the wiki agree'],one:['','Exact spot from the game data'],wiki:['','Looked up on the wiki, the game data gives no exact place'],twin:['ok','Exact spot, from another quest for the same thing'],area:['','Somewhere in this area'],mark:['warnt','Only the general mark of this quest. The exact place is not known']};
 const sureOf=g=>g.kind==='hunt'||g.kind==='area'||!SURE[g.sure]?null:el('small','sure '+SURE[g.sure][0],SURE[g.sure][1]);
 // Your list is only as fresh as the last time the helper saw it.
 const doubt=t=>t.status!=='active'?'':t.at&&S.now-t.at>8*3600?'last seen '+Math.round((S.now-t.at)/3600)+' hours ago':'';
 const openAt=(s,p,id)=>{const l=doAt(s,p,id),o=l.filter(g=>!doneHow(id,g));return o.length?o:l};
-async function setStep(id,g,done){await tell('/step',{task:id,text:g.text,done});drawn='';await poll()}
+async function setStep(id,g,done){await tell('/step',{task:id,text:g.text,x:g.x,y:g.y,done});drawn='';await poll()}
 // One question at a time, about the last place you left. Until the game says so, or you do, the step stays on your route.
 function didYou(){const now=Date.now()/1000;let best=null;for(const [id,m] of Object.entries(S.steps||{}))if(S.tasks[id]?.status==='active')for(const [k,v] of Object.entries(m))if(v.how==='left'&&now-v.at<900&&(!best||v.at>best.v.at)){const g=spotsOf(S.tasks[id]).find(g=>g.x!=null&&plainT(g.text)+'@'+g.x.toFixed(2)+','+g.y.toFixed(2)===k);if(g)best={id,g,v}}
   if(!best)return null;const {id,g}=best;return el('div','warn did',svg('task',17),el('span','',el('b','','Did you finish this? '),g.text+' ('+S.tasks[id].name+'). It stays on your route until you say yes or the game does.'),el('div','acts',button('btn',()=>setStep(id,g,true),svg('check',14),'Yes'),button('btn',()=>setStep(id,g,false),'Not yet')))}
@@ -1193,10 +1193,12 @@ document.fonts.load('600 14px Bahnschrift').finally(poll);setInterval(poll,1500)
 
 // ---------------------------------------------------------------- news: a new version, or fresh data
 let newsKey='';const hushed=()=>load('hushed','');
-function news(){const u=S.updates;if(u?.ready){const k='ready'+u.ready,b=$('news');if(k===newsKey)return;newsKey=k;if(hushed()===k){b.hidden=true;return}b.hidden=false;
-    b.replaceChildren(el('span','','Version '+u.ready+' is ready. It goes in by itself the next time you open the helper.'),button('btn main',async()=>{b.replaceChildren(el('span','','Restarting…'));if(!await tell('/update',{}))b.replaceChildren(el('span','','That did not work. Close the helper and open it again.'))},'Restart now'),button('btn',()=>{store('hushed',k);b.hidden=true},'Later'));return}
-  const o=u?.offer&&hushed()!==u.offer?u.offer:null,k=o||'';if(k===newsKey)return;newsKey=k;const b=$('news');b.hidden=!o;if(!o)return;
-  const a=el('a','btn main','Get it');a.href=u.page;a.target='_blank';a.rel='noreferrer';b.replaceChildren(el('span','','Version '+o+' is out. Close the helper, then replace the old file. Your progress stays.'),a,button('btn',()=>{store('hushed',o);b.hidden=true},'Later'))}
+function news(){const u=S.updates,to=u?.ready||u?.offer,k=to?(u.ready?'ready':'')+to:'',b=$('news');if(!to)delete b.dataset.busy;if(k===newsKey||b.dataset.busy)return;newsKey=k;b.hidden=!to||hushed()===to;if(b.hidden)return;
+  const go=button('btn main',async()=>{b.dataset.busy=1;b.replaceChildren(el('span','',u.ready?'Restarting…':'Getting version '+to+'. The helper then opens again by itself.'));
+    const r=await tell('/update',{});if(r&&!r.problem)return;
+    delete b.dataset.busy;b.replaceChildren(el('span','',r?r.problem:'That did not work. Close the helper and open it again.'),go,later)},'Update');
+  const later=button('btn',()=>{store('hushed',to);b.hidden=true},'Later');
+  b.replaceChildren(el('span','','Version '+to+(u.ready?' is ready.':' is out.')+' Your progress and routes stay.'),go,later)}
 
 // ---------------------------------------------------------------- a shared screen from Discord
 // Windows shows its own list and you pick one window. Its picture stays in this page and is never saved or sent.

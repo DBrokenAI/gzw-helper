@@ -42,7 +42,7 @@ class Watcher(threading.Thread):
         self._prev = self._done = self._scale = self._late = None
         self._wait_until = 0.0
         self._takeoff = self._air_shot = self._full = None
-        self._said = {}
+        self._said, self._twin = {}, {}
         self._full_at, self.notes_dir = 0.0, Path(root) / "data" / "notices"
         self.progress, self.steps_of = progress.Progress(state), lambda t: guide["tasks"][t]["spots"]
         self._air_at, self._no_line, self.flights = 0.0, 0, flight.Notes(Path(root) / "data" / "flights")
@@ -198,10 +198,11 @@ class Watcher(threading.Thread):
             self._prev = None
             return False
         # Read only once the picture has settled, and only if it changed.
-        small = cv2.resize(frame, (192, 108), interpolation=cv2.INTER_AREA).astype(np.int16)
-        settled = self._prev is not None and np.abs(small - self._prev).mean() < 1.0
-        self._prev = small
-        if tab == "map" and self._scale and self._done and np.abs(small - self._done[1]).mean() < 0.35:
+        what, small = self.glance(tab, frame)
+        settled = self._prev is not None and self._prev[0] == what and np.abs(small - self._prev[1]).mean() < 1.0
+        self._prev = what, small
+        same = self._done is not None and self._done[0] == what and self.alike(tab, small, self._done[1])
+        if tab == "map" and self._scale and same:
             self.fights(mapread.normalise(frame), now)      # a new circle is too small to count as a change
             self.steps_on_map(mapread.normalise(frame), now)
             marks = mapread.places(mapread.greens(mapread.normalise(frame))[2], self._scale)       # your squad walking on
@@ -211,20 +212,35 @@ class Watcher(threading.Thread):
             at = f and now < f["end"] - 2 and mapread.find_heli(mapread.normalise(frame), self._scale)
             if at:                                          # so is your helicopter moving on
                 self.track.fly(*at, now, f["end"] - now, f["to"])
-        same = self._done is not None and self._done[0] == tab and np.abs(small - self._done[1]).mean() < 0.35
         self._late = (now, frame.copy()) if tab == "tasks" and not same else None
         if not settled or same or now < self._wait_until:
             return False
         self.note = f"Reading {tab}"
         t = time.time()
         self.read(tab, mapread.normalise(frame), now)
-        self._done, self._late = (tab, small), None
+        self._done, self._late = (what, small), None
         self._wait_until = now + max(1.5, 2 * (time.time() - t))
         self.last_read = {"tab": tab, "at": now}
         self.reads[tab] = now
         self.note = f"Read your {'locker' if tab == 'character' else tab}"
         self.state.save()
         return True
+
+    @staticmethod
+    def glance(tab, frame):
+        """A small picture to see whether there is anything new to read. Beside the locker stands your
+        character, who never stops moving: there only the locker itself counts."""
+        if tab != "character":
+            return tab, cv2.resize(frame, (192, 108), interpolation=cv2.INTER_AREA).astype(np.int16)
+        frame = mapread.normalise(frame)
+        y0, y1, x0, x1 = readers.LOCKER
+        return (tab, readers.locker_open(frame)), cv2.resize(frame[y0:y1, x0:x1], (94, 145), interpolation=cv2.INTER_AREA).astype(np.int16)
+
+    @staticmethod
+    def alike(tab, a, b):
+        """In the locker one number may be all that changed, so any spot counts; a still one differs by 1 at most."""
+        d = np.abs(a - b)
+        return d.max() <= 3 if tab == "character" else d.mean() < 0.35
 
     def follow(self):
         """Runs beside the menu reader, about ten times a second."""
@@ -241,6 +257,7 @@ class Watcher(threading.Thread):
                 seen = at
                 menu = self.fit.menu(frame)
                 tab = screens.active_tab(menu)
+                cap.pace = cap.quick if tab is None and not self.away else .2
                 if at - self._full_at > .5 and (top := progress.toast_at(menu)) is not None:
                     y0, (_, y1, x0, x1) = top, progress.TOAST
                     self._full_at, self._full = at, (at, menu[y0:y1, x0:x1].copy())
@@ -319,15 +336,16 @@ class Watcher(threading.Thread):
         """The map marks what is done and what comes next, every time you open it."""
         if not self._scale:
             return
-        done, todo = (mapread.places(l, self._scale) for l in mapread.task_marks(frame))
-        self.quests_on_map(frame, now)
+        seen = mapread.task_marks(frame)
+        done, todo = (mapread.places(l, self._scale) for l in seen)
+        self.quests_on_map(frame, now, seen[1])
         if done or todo:
             with self.state.lock:
                 on = [t for t in self.state.d["tasks"] if self.state.status(t) == "active" and t in self.guide["tasks"]]
             steps = [dict(s, task=t) for t in on for s in self.steps_of(t) if "x" in s]
             self.progress.map(steps, done, todo, max(.15, 4 * abs(self._scale["ax"])), now)
 
-    def quests_on_map(self, frame, now):
+    def quests_on_map(self, frame, now, todo=None):
         """Which quests you have and which you could take, from the marks, so you never have to open Tasks for it."""
         if now - self._quests_at < 1.5 or questmap.covered(frame):
             return
@@ -338,7 +356,7 @@ class Watcher(threading.Thread):
             pos = st.d["position"]
             covers = [(o["x"], o["y"]) for o in st.d["outposts"].values()] + [(f["x"], f["y"]) for f in st.d["fights"] if now - f["last"] < 600] + ([(pos["x"], pos["y"])] if pos else [])
         covers += [(z["x"], z["y"] + up) for z in self.guide["lz"] for up in (0, .4)] + ([tuple(base)] if (base := st.d["places"].get("base")) else [])
-        st.see_map(*questmap.tell(questmap.marks(frame), self._scale, quests, known, covers), now)
+        st.see_map(*questmap.tell(questmap.marks(frame, todo), self._scale, quests, known, covers), now)
 
     def panel_on_map(self, frame, now):
         """A quest you clicked on the map: the same panel with boxes as on the Tasks screen."""
@@ -348,7 +366,7 @@ class Watcher(threading.Thread):
             panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who, frame=frame)
             if panel:
                 self.state.see_panel(panel, now)
-                self.progress.panel(panel["task"], self.own_words(panel), now)
+                self.progress.panel(panel["task"], self.own_words(panel), now, self.steps_of(panel["task"]))
 
     def own_words(self, panel):
         """The steps as the guide writes them, so a letter read wrong does not matter."""
@@ -366,14 +384,21 @@ class Watcher(threading.Thread):
         """The box at the bottom right: is it about a step of your quests?"""
         big = cv2.resize(part, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
         rows = readers.lines(ocr, big, (0, big.shape[0], 0, big.shape[1]))
-        said = " / ".join(r["t"] for r in rows)
+        said = " / ".join(progress.plain(r["t"]) for r in rows)           # the dots at the end are read as two, then as three
         if not rows or now - self._said.get(said, 0) < 20:
             return
         self._said = {k: t for k, t in self._said.items() if now - t < 20} | {said: now}
         names = {t: (v["name"], self.steps_of(t)) for t, v in self.guide["tasks"].items() if self.state.status(t) == "active"}
-        done = progress.toast(rows, names)
+        done = progress.toast(rows, names, {v["name"] for v in self.guide["tasks"].values()})
         for g in done:
-            self.progress.mark(g, "notice", now)
+            if g.get("whole"):
+                self.progress.complete(g["task"], now)
+            elif not g.get("twin"):
+                self.progress.mark(g, "notice", now)
+            elif now - self._twin.get((g["task"], g["text"]), 0) > 12:             # else it is the same message, read a bit differently
+                if one := self.progress.which(g, names[g["task"]][1], self.track.guess()):
+                    self._twin[g["task"], g["text"]] = now
+                    self.progress.mark(one, "notice", now)
         if done or any(progress.WORDS.search(r["t"]) for r in rows) and not any(progress.PLACE.search(r["t"]) for r in rows):        # kept on this PC, to learn what else it can say
             self.notes_dir.mkdir(parents=True, exist_ok=True)
             if len(list(self.notes_dir.glob("*.jpg"))) < 200:
@@ -542,7 +567,7 @@ class Watcher(threading.Thread):
             panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who, frame=frame)
             if panel:
                 st.see_panel(panel, now)
-                self.progress.panel(panel['task'], self.own_words(panel), now)
+                self.progress.panel(panel['task'], self.own_words(panel), now, self.steps_of(panel['task']))
             self.sample(tab, frame)
         elif tab == "character" and readers.locker_open(frame):
             items, _ = readers.read_locker(self.ocr, frame, self.items)

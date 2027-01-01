@@ -9,7 +9,7 @@ class State:
     def __init__(self, path):
         self._lists = {}                # what was read of each region's list while you scroll
         self._map = {}                  # what the last looks at your map said of each quest
-        self.path, self.lock = Path(path), threading.RLock()
+        self.path, self.lock, self._written = Path(path), threading.RLock(), None
         self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
         if self.path.exists():
             try:
@@ -22,9 +22,13 @@ class State:
 
     def save(self):
         with self.lock:
+            text = json.dumps(self.d, ensure_ascii=False)
+            if text == self._written:           # nothing new: leave the disk alone
+                return
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.d, ensure_ascii=False, indent=1), "utf8")
+            tmp.write_text(text, "utf8")
             tmp.replace(self.path)
+            self._written = text
 
     def see_tasks(self, found, now=None):
         now = now or time.time()

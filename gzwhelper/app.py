@@ -10,7 +10,7 @@ from math import hypot
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import build_data, capture, codes, learn, live, questmap, share, wiki
+from . import progress, build_data, capture, codes, learn, live, questmap, share, wiki
 from .corrections import correct
 from .readers import is_outpost
 from .team import Team
@@ -24,6 +24,7 @@ from .quests import Details
 from .state import State
 from .towns import Towns
 from .updates import Updates
+from .source import Problem
 from .upgrade import Upgrade, after
 from .watcher import Watcher
 
@@ -31,7 +32,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.15"
+VERSION = "1.16"
 
 
 class Helper:
@@ -69,12 +70,12 @@ class Helper:
 
     def steps_of(self, t):
         d = self.details.load(t)
-        return d["spots"] + d["steps"] if d else self.guide["tasks"][t]["spots"]
+        return progress.twins(d["spots"] + d["steps"] if d else self.guide["tasks"][t]["spots"])
 
     def known(self, t):
         """What is known about a quest, with the places of its door code as stops."""
         d = self.details.load(t)
-        return d and dict(d, spots=codes.along(t, d["spots"]))
+        return d and dict(d, spots=codes.along(t, progress.twins(d["spots"])))
 
     def quest_places(self):
         """Where each quest of your faction has its mark on the in-game map."""
@@ -449,6 +450,8 @@ class Helper:
         wants, told = self.team.wants(), self.team.finished()
         for k, (p, own) in points.items():
             theirs = [t for t in p["tasks"] if wants.get(t) == "active"]
+            if not own and (on := [t for t in p["tasks"] if t in active]) and not theirs and all(self.progress.whole(t) for t in on):
+                done.add(k)
             if own or any(t in active for t in p["tasks"]):
                 continue
             if theirs:
@@ -663,9 +666,13 @@ def handler(helper, port=PORT):
                         helper.answer(t, d["do"] if d["do"] in ("add", "drop") else "no")
                     return self.send(b"{}", "application/json")
                 if self.path == "/update":              # close, swap the file, open again
-                    up = helper.updates and helper.updates.upgrade
-                    if not up or not up.ready():
+                    if not helper.updates:
                         raise ValueError
+                    up = helper.updates.upgrade
+                    try:
+                        helper.updates.take()
+                    except Problem as e:
+                        return self.send(json.dumps({"problem": str(e)}).encode(), "application/json")
                     self.send(b"{}", "application/json")
                     up.restart = True
                     import webview
@@ -683,6 +690,7 @@ def handler(helper, port=PORT):
                     h = {"task": d["task"], "text": str(d["text"])[:400]}
                     if h["task"] not in helper.guide["tasks"]:
                         raise ValueError
+                    h = next((dict(s, task=h["task"]) for s in helper.steps_of(h["task"]) if s.get("twin") and s["text"] == h["text"] and [s["x"], s["y"]] == [d.get("x"), d.get("y")]), h)
                     helper.progress.mark(h, "you") if d["done"] else helper.progress.clear(h)
                     return self.send(b"{}", "application/json")
                 if self.path == "/pick":

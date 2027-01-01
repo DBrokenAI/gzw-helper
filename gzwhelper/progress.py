@@ -10,6 +10,7 @@ XP is never looked at: the game also gives it for finding a new place. What coun
   after   a door code you no longer need: the step behind that door is finished
 An empty box on the Tasks screen beats everything else."""
 import re
+from functools import lru_cache
 from math import hypot
 from time import time
 
@@ -20,10 +21,20 @@ CELL = 97.5
 JUMP = 300              # metres nobody walks between two looks: you died, or flew
 STAY, THERE, AWAY = 20, 4, 80           # seconds at a stop, seconds to have reached it, metres that mean you went on
 SURE = ("map", "tasks", "notice", "you")
+WHOLE = "*"              # stands among the steps of a quest when all of it is finished
 PLACE = re.compile(r"discover|explor|new (?:location|place|area)|location (?:found|identified)|landing zone|\bunlocked", re.I)
 WORDS = re.compile(r"objective|complet|fail|task|quest", re.I)          # anything else with a green edge is gear in your bag
-plain = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+plain = lru_cache(20000)(lambda t: re.sub(r"[^a-z0-9]", "", t.lower()))
 spot = lambda g: f"{plain(g['text'])}@{g['x']:.2f},{g['y']:.2f}"
+
+
+def twins(steps):
+    """Some quests have several steps with the very same words, each at a place of its own: four caches to
+    locate, two houses to recon. Those are marked, because there the words do not say which one is done."""
+    seen = {}
+    for s in steps:
+        seen.setdefault(plain(s["text"]), set()).add(s.get("n"))
+    return [dict(s, twin=True) if "x" in s and len(seen[plain(s["text"])]) > 1 else s for s in steps]
 
 
 def reach(g):
@@ -39,18 +50,26 @@ class Progress:
     def how(self, g):
         """Why this step counts as done, or None."""
         mine = self.d.get(g["task"], {})
-        hit = mine.get(plain(g["text"])) or mine.get(spot(g))
+        hit = mine.get(plain(g["text"])) or mine.get(spot(g)) or mine.get(WHOLE)
         return hit and hit["how"]
 
     def done(self, g):
         """Finished for real. Having been there is only a reason to ask."""
         return self.how(g) not in (None, "left")
 
+    def whole(self, task):
+        """The game said "Task completed": nothing of it is left to do out there."""
+        return WHOLE in self.d.get(task, {})
+
+    def complete(self, task, now=None):
+        with self.lock:
+            self.d.setdefault(task, {})[WHOLE] = {"how": "notice", "at": now or time()}
+
     def mark(self, g, how, now=None):
         with self.lock:
-            key = plain(g["text"]) if how in SURE else spot(g)
+            key = plain(g["text"]) if how in SURE and not g.get("twin") else spot(g)
             mine = self.d.setdefault(g["task"], {})
-            if how in SURE:                     # no guess needed any more
+            if how in SURE and not g.get("twin"):       # no guess needed any more
                 for k in [k for k in mine if k.startswith(key + "@")]:
                     del mine[k]
             mine[key] = {"how": how, "at": now or time()}
@@ -59,7 +78,7 @@ class Progress:
         """Not done after all."""
         with self.lock:
             mine = self.d.get(g["task"], {})
-            for k in [k for k in mine if k.split("@")[0] == plain(g["text"])]:
+            for k in [k for k in mine if k == WHOLE or (k in (plain(g["text"]), spot(g)) if g.get("twin") else k.split("@")[0] == plain(g["text"]))]:
                 del mine[k]
         for k in [k for k in self.visit if k[0] == g["task"]]:
             del self.visit[k]
@@ -84,9 +103,16 @@ class Progress:
             for t in [t for t in self.d if t not in active]:
                 del self.d[t]
 
-    def panel(self, task, boxes, now=None):
+    def panel(self, task, boxes, now=None, steps=()):
         """The Tasks screen: [text, ticked]. That is the game's own word."""
         for text, ticked in boxes:
+            same = sorted((s for s in steps if s.get("twin") and s["text"] == text), key=lambda s: s["n"] or 0)
+            if same:                            # one box for each of them, in the game's order
+                own = [b for t, b in boxes if t == text]
+                if len(own) == len(same) or all(own):
+                    for s, b in zip(same, own if len(own) == len(same) else [True] * len(same)):
+                        (self.mark(dict(s, task=task), "tasks", now) if b else self.clear(dict(s, task=task)))
+                continue
             g = {"task": task, "text": text}
             if ticked:
                 self.mark(g, "tasks", now)
@@ -104,7 +130,7 @@ class Progress:
             if len({g["task"] for g in here}) != 1 or any(self.how(g) in SURE for g in here):
                 continue                        # of two quests, or known already
             # Several steps can share one circle, and one tick says that the first of them is done.
-            for g in (g for g in here if g["text"] == here[0]["text"]):
+            for g in here[:1] if here[0].get("twin") else [g for g in here if g["text"] == here[0]["text"]]:
                 self.mark(g, "map", now)
                 new.append(g)
         for one in todo:
@@ -112,6 +138,15 @@ class Progress:
             if len({(g["task"], g["text"]) for g in here}) == 1 and self.how(here[0]) in ("left", "reach"):
                 self.clear(here[0])             # still marked, so not done after all
         return new
+
+    def which(self, g, steps, at):
+        """The message names a step that is there more than once: the open one you stand at. None when that is not clear."""
+        if not g.get("twin"):
+            return g
+        far = lambda s: hypot(s["x"] - at["x"], s["y"] - at["y"]) * CELL
+        left = [dict(s, task=g["task"]) for s in steps if s.get("twin") and s["text"] == g["text"] and not self.done(dict(s, task=g["task"]))] if at and not at.get("lost") else []
+        s = min(left, key=lambda s: (round(far(s)), s["n"] or 0), default=None)
+        return s if s and far(s) <= reach(s) + at["off"] + 40 else None
 
     def walk(self, goals, at, now=None):
         """at: where you are. Returns the steps you are at that are still open."""
@@ -181,22 +216,31 @@ def toast_at(frame):
     return int(rows[0]) + y0 if len(rows) else None
 
 
-def toast(rows, quests):
-    """The steps the message says you finished. rows: its lines of text, quests: {task: (name, its steps)}.
+def toast(rows, quests, names=()):
+    """What the message says you finished: its steps, or {"task", "whole"} for "Task completed", which is all the
+    game says for the last step. rows: its lines of text, quests: {task: (name, its steps)} you are on,
+    names: of every quest there is, so that Market Research IX is never taken for X.
     The game writes "Objective completed:" between the quest and the step. For a new place it writes
     "Location Discovered" and the XP, and that says nothing about a quest."""
     from rapidfuzz import fuzz
     rows = sorted((r for r in rows if len(plain(r["t"])) > 3), key=lambda r: r["y"])
-    heads = [i for i, r in enumerate(rows) if i and fuzz.partial_ratio("objectivecompleted", plain(r["t"])) >= 85]
+    whole = [i for i, r in enumerate(rows) if i and fuzz.ratio("taskcompleted", plain(r["t"])) >= 88]
+    heads = sorted({i for i, r in enumerate(rows) if i and fuzz.partial_ratio("objectivecompleted", plain(r["t"])) >= 85} | set(whole))
     found = []
     for i, end in zip(heads, [h - 1 for h in heads[1:]] + [len(rows)]):
         name = plain(rows[i - 1]["t"])
         task = max(quests, key=lambda t: fuzz.ratio(name, plain(quests[t][0])), default=None)
-        if task is None or fuzz.ratio(name, plain(quests[task][0])) < 88:
+        sure = task is not None and fuzz.ratio(name, plain(quests[task][0]))
+        if not sure or sure < 88 or any(fuzz.ratio(name, plain(n)) > sure for n in names):
+            continue
+        if i in whole:
+            found.append({"task": task, "whole": True})
             continue
         for r in rows[i + 1:end]:
             said = plain(r["t"])                # long steps are cut off with three dots
-            fits = [g for g in quests[task][1] if fuzz.ratio(said, plain(g["text"])[:len(said)]) >= 86 and len(said) >= min(8, len(plain(g["text"])))]
-            if len({g["text"] for g in fits}) == 1:
-                found.append(dict(fits[0], task=task))
+            fits = sorted(((fuzz.ratio(said, plain(g["text"])[:len(said)]), k) for k, g in enumerate(quests[task][1]) if len(said) >= min(8, len(plain(g["text"])))), reverse=True)
+            if fits and fits[0][0] >= 86:       # "the first station" and "the third station" are close: clearly the best one, or none
+                best = quests[task][1][fits[0][1]]
+                if all(s <= fits[0][0] - 3 for s, k in fits if quests[task][1][k]["text"] != best["text"]):
+                    found.append(dict(best, task=task))
     return found

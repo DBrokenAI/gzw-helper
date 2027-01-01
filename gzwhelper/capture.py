@@ -75,10 +75,11 @@ class GameCapture:
 
         self.hwnd, self.closed = hwnd, False
         self._lock, self._frame, self._at = threading.Lock(), None, 0.0
+        self.pace = self.quick = every_ms * .7 / 1000           # seconds between two pictures; slower in menus, where nothing moves
         self.began, self.size, self.how = time.time(), None, ""
 
         def on_frame_arrived(frame, control):
-            if time.time() - self._at < every_ms * .7 / 1000:       # where Windows cannot hold the pace itself
+            if time.time() - self._at < self.pace:      # also where Windows cannot hold the pace itself
                 return
             whole = frame.frame_buffer
             x0, y0, x1, y1 = inside(hwnd, whole.shape[1], whole.shape[0])

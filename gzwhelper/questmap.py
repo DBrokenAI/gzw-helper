@@ -30,11 +30,11 @@ def covered(frame):
     return float(cv2.cvtColor(frame[270:1370, 2490:2510], cv2.COLOR_BGR2GRAY).std()) < 5
 
 
-def marks(frame):
-    """[(accepted or not, kind, x, y in pixels)]"""
+def marks(frame, todo=None):
+    """[(accepted or not, kind, x, y in pixels)]. todo: the steps still to do from task_marks, when already looked up."""
     y0, y1, x0, x1 = MAP_BOX
     img = frame[y0:y1, x0:x1]
-    out = [(True, k, x, y) for x, y in task_marks(frame)[1] if (k := _kind(frame, x, y, 11))]
+    out = [(True, k, x, y) for x, y in (task_marks(frame)[1] if todo is None else todo) if (k := _kind(frame, x, y, 11))]
     dark = cv2.morphologyEx((img.max(axis=2) < 26).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     for x, y, w, h, _ in cv2.connectedComponentsWithStats(dark)[2][1:]:
         if 23 <= w <= 33 and 23 <= h <= 33 and abs(w - h) <= 5:

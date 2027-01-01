@@ -10,6 +10,7 @@ import time
 
 from . import build_data
 from .paths import HOME
+from .source import Problem, Source
 from .upgrade import Upgrade
 
 LATEST = "https://api.github.com/repos/DBrokenAI/gzw-helper/releases/latest"
@@ -71,9 +72,33 @@ class Updates(threading.Thread):
         except (OSError, ValueError):
             self.d = {}
 
+    def take(self, source=None):
+        """You pressed Update: gets the new version now, if it is not here yet. Afterwards the helper can restart."""
+        up = self.upgrade
+        if up.ready():
+            return
+        if not self.offer:
+            raise Problem("This is already the newest version.")
+        up.hurry = True                     # also speeds up a download that is already under way
+        try:
+            with up.lock:
+                if up.ready():
+                    return
+                if not up.on:
+                    return (source or Source()).take(self.offer)
+                found = self.newer(self.version)
+                if not found or not found[1]:
+                    raise Problem("The file is not on GitHub yet. Try again in a few minutes.")
+                up.fetch(*found)
+        except (OSError, ValueError) as e:
+            print("update:", e)
+            raise Problem("The download did not work. Try again in a moment.") from e
+        finally:
+            up.hurry = False
+
     def view(self):
         ready = self.upgrade.ready()
-        return {"offer": self.offer, "ready": ready and ready["version"], "page": PAGE, "checked": self.d.get("checked"), "changed": self.d.get("changed")}
+        return {"offer": self.offer, "ready": ready and ready["version"], "checked": self.d.get("checked"), "changed": self.d.get("changed")}
 
     def run(self):
         wait = 5
@@ -104,8 +129,8 @@ class Updates(threading.Thread):
                 self.offer = found and found[0]
                 if found and found[1]:
                     self.upgrade.fetch(*found)
-                elif tag:                   # the file is still on its way to GitHub
-                    self.again = now + 5 * GLANCE
+                elif tag:                   # the file is still on its way, or GitHub's answer is a minute old
+                    self.again = now + 2 * GLANCE
             except Exception as e:
                 print("version check:", e)
         return self.wait
