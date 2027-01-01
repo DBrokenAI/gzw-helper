@@ -10,6 +10,7 @@ from .match import FACTION_TEXT
 from .mapread import normalise
 
 MAP_TASKS = (175, 660, 80, 415)
+MAP_LISTS = (170, 885, 80, 415)         # the same lists, as far down as they can grow
 TASKS_AREA = (150, 1405, 35, 2525)
 LOCKER = (245, 1404, 1738, 2488)
 STATUS = [("in progress", "active"), ("ready to", "active"), ("completed", "done"), ("complete", "done"),
@@ -78,6 +79,8 @@ def read_tasks_tab(rows, matcher, faction=None, regions=()):
         if head:
             region = known.get(_plain(head[1]))
             continue
+        if _ending(r):
+            region = None
         if r["s"] < 0.75 or not 140 < r["x"] < 215 or r["x2"] > 640:
             continue
         tid = matcher.find(r["t"], faction, region)
@@ -88,17 +91,82 @@ def read_tasks_tab(rows, matcher, faction=None, regions=()):
     return found
 
 
+def _ending(r):
+    """The heading of the finished quests. They stand further left than yours and belong to no region."""
+    return r["x"] < 130 and re.search(r"\bTASKS\b", r["t"]) and not re.search(r"ACTIVE", r["t"], re.I)
+
+
+def _past(rows):
+    """Where the finished quests begin on this view, or None."""
+    marks = [(r, status_of(r["t"])) for r in rows if r["x"] > 600]
+    tops = [r["y"] for r in rows if _ending(r)]
+    for r in rows:
+        if 155 < r["x"] < 178 and r["x2"] < 640 and any(s in ("done", "failed") and -10 < (m["y"] + m["y2"]) / 2 - (r["y"] + r["y2"]) / 2 < 35 for m, s in marks):
+            tops.append(r["y"])
+    return min(tops, default=None)
+
+
+def read_task_view(rows, matcher, faction=None, regions=()):
+    """What one view of the Tasks screen says about the whole list: {"top": its beginning is in view, "end": the
+    finished quests or nothing of yours follows, "bad": a heading could not be read, "groups": as read_task_groups}."""
+    past = _past(rows)
+    mine = [r for r in rows if past is None or r["y"] < past]
+    known = {_plain(r) for r in regions if r}
+    heads = [r for r in mine if r["x"] < 130 and re.search(r"Region", r["t"], re.I)]
+    good = [r for r in heads if (m := re.match(r"(.+?)\s*Region\s*\((\d+)\)", r["t"])) and _plain(m[1]) in known]
+    return {"top": any(re.search(r"ACTIVE\s*TASKS", r["t"]) for r in rows), "end": past is not None, "bad": len(heads) != len(good), "groups": read_task_groups(rows, matcher, faction, regions)}
+
+
 def read_task_groups(rows, matcher, faction=None, regions=()):
-    """[(region or None, how many quests the game says it has, the ones on screen)].
+    """[(region or None, how many quests the game says it has, the ones on screen, names nobody knows)].
     None is the region whose heading is scrolled off the top."""
+    past = _past(rows)
+    rows = [r for r in rows if past is None or r["y"] < past]
     heads = sorted((r["y"], m[1], int(m[2])) for r in rows if (m := re.match(r"(.+?)\s*Region\s*\((\d+)\)", r["t"])))
     known, out = {_plain(r): r for r in regions if r}, []
+    marks = [r for r in rows if r["x"] > 600 and status_of(r["t"])]
     for i, (y, name, n) in enumerate([(-1, None, None), *heads]):
         end = heads[i][0] if i < len(heads) else 9999
         part = [r for r in rows if y <= r["y"] < end]
-        ids = list(read_tasks_tab(part, matcher, faction, regions))
         if name is None or _plain(name) in known:
-            out.append((name and known[_plain(name)], n, ids))
+            region = name and known[_plain(name)]
+            ids = list(read_tasks_tab(part, matcher, faction, regions))
+            odd = [r["t"] for r in part if 140 < r["x"] < 215 and r["x2"] <= 640 and len(_plain(r["t"])) > 3 and not matcher.find(r["t"], faction, region)
+                   and any(-10 < (m["y"] + m["y2"]) / 2 - (r["y"] + r["y2"]) / 2 < 35 for m in marks)]
+            out.append((region, n, ids, odd))
+    return out
+
+
+def read_map_lists(rows, matcher, faction=None):
+    """The two lists on the left of the map: {"hideout" or "contracts": ({quest: status}, all you accepted are on it,
+    all you could accept too)}. Every picture so far showed five contracts, the accepted ones first, so the game may
+    well stop at five: only a shorter list, or one that goes on to those you have not accepted, leaves nothing out.
+    A list with a name that cannot be read is left out."""
+    rows, out = sorted(rows, key=lambda r: r["y"]), {}
+    low = lambda r: _plain(r["t"])
+    heads = [(r["y"], k) for r in rows if r["x"] < 125 for k, w in (("hideout", "hideouttasks"), ("contracts", "longtermcontracts"), (None, "weatherforecast")) if low(r) == w]
+    for (y, k), (end, _) in zip(heads, heads[1:]):              # without the next heading nobody knows where it ends
+        part = [r for r in rows if y < r["y"] < end and 125 < r["x"] < 165]
+        words = [r for r in part if status_of(r["t"])]
+        found = read_task_list(part, matcher, faction)
+        said = [s for _, s in sorted((next(r["y"] for r in part if matcher.find(r["t"], faction) == t), s) for t, s in found.items())]
+        if k and words and len(words) == len(found) == len(part) - len(words) and all(s in ("active", "available") for s in said):
+            free = "available" in said
+            out[k] = found, free or k == "contracts" and len(said) < 5, k == "contracts" and len(said) < 5
+    return out
+
+
+def read_failed(rows, matcher, faction, active):
+    """After you die the game shows which quests failed, and you click through them. Wherever they stand on that
+    screen: the names of quests you were on, as long as it says "failed" and is no list of quests you still have."""
+    if not any(re.search(r"fail", r["t"], re.I) for r in rows) or any(status_of(r["t"]) in ("active", "available") for r in rows):
+        return []
+    out = []
+    for r in rows:
+        name = re.sub(r"^.*fail(ed|ure)?\s*[:\-]\s*|\s*[:\-]?\s*(task|quest|contract)?\s*failed\W*$", "", r["t"], flags=re.I).strip()
+        tid = matcher.find(name, faction) if r["s"] >= .7 and len(name) > 3 else None
+        if tid in active and tid not in out:
+            out.append(tid)
     return out
 
 

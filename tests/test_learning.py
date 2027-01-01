@@ -97,6 +97,61 @@ def test_a_misread_name_never_removes_a_quest(reader):
     assert read([("Timber", 300), ("8ad 8xxch", 400)], [("Sawmill", 2, 200)], 5000) == [] and st.status("bad-batch-v") == "active"
 
 
+def test_a_region_without_quests_has_no_heading(tmp_path):
+    st, m, reg = State(tmp_path / "s.json"), TaskMatcher(G["tasks"]), {t: v["region"] for t, v in G["tasks"].items()}
+    st.names = {t: v["name"] for t, v in G["tasks"].items()}
+    who = m, "CSI", set(reg.values())
+    top = {"t": "ACTIVE TASKS", "s": .99, "x": 66, "x2": 200, "y": 178, "y2": 198}
+    over = [{"t": "PLAN B", "s": .99, "x": 169, "x2": 300, "y": 900, "y2": 920}, {"t": "FAILED", "s": .99, "x": 704, "x2": 760, "y": 914, "y2": 934}]
+
+    def look(r, now):
+        found = readers.read_tasks_tab(r, *who)
+        st.see_tasks(found, now)
+        return st.see_list(readers.read_task_view(r, *who), reg, now)
+    old = {"bad-batch-vii": "active", "plan-b": "active", "timber": "active"}
+    st.see_tasks(old, 1000)
+    st.doubts(old, 1500)                                         # you died
+    assert set(st.d["doubt"]) == set(old)
+    a, b = rows([("Timber", 300), ("Bad Batch V", 400)], [("Sawmill", 3, 230)]), rows([("Bad Batch V", 300), ("Chopping Blocks", 400)], [])
+    assert look([top, *a], 5000) == [] and st.status("bad-batch-vii") == "active"
+    assert look(b + over, 5002) == ["bad-batch-vii"]             # all of it went by, and Hunters Paradise was not in it
+    assert st.status("plan-b") == "failed" and st.status("timber") == "active" and not st.d["doubt"]
+    st.see_tasks({"bad-batch-vii": "active"}, 6000)              # scrolled too fast: a part is missing, so nothing goes
+    look([top, *rows([("Timber", 300)], [("Sawmill", 1, 230)])], 9000)
+    assert look(rows([("Last Flight", 300)], [("Pha Lang Airfield", 1, 230)]) + over, 9002) == [] and st.status("bad-batch-vii") == "active"
+
+
+def test_the_screens_after_a_death_say_what_failed(tmp_path, monkeypatch):
+    import cv2
+    from gzwhelper import app
+    from gzwhelper.ocr import Ocr
+    h = app.Helper(state_path=tmp_path / "s.json")
+    w, h.watcher.notes_dir = h.watcher, tmp_path / "n"
+    h.state.see_tasks({"cache-report-iii": "active", "plan-b": "active", "timber": "active"}, 1000)
+    w.fell(1500)
+    assert set(h.state.d["doubt"]) == {"cache-report-iii", "plan-b", "timber"}
+
+    def screen(*lines):
+        img = np.full((900, 1600, 3), (10, 10, 40), np.uint8)
+        for i, l in enumerate(lines):
+            cv2.putText(img, l, (500, 250 + 70 * i), cv2.FONT_HERSHEY_SIMPLEX, 1, (235, 235, 235), 2, cv2.LINE_AA)
+        return img
+    ocr = Ocr(threads=1)
+    assert w.lost_quests(ocr, 1502, screen("YOU WERE KILLED BY", "RESPAWN IN BASE CAMP")) == []
+    assert w.lost_quests(ocr, 1503, screen("TASK FAILED", "CACHE REPORT III")) == ["cache-report-iii"]
+    assert w.lost_quests(ocr, 1504, screen("PLAN B", "IN PROGRESS", "TIMBER", "FAILED")) == []           # a list of what you have: read by its own reader
+    assert h.state.status("cache-report-iii") == "failed" and h.state.status("plan-b") == "active"
+    assert set(h.state.d["doubt"]) == {"plan-b", "timber"}       # not named: still asked about, until your list is read
+
+
+def test_the_game_says_a_quest_failed():
+    from gzwhelper import progress
+    r = [{"t": "Cache Report III", "y": 10}, {"t": "Task failed", "y": 40}]
+    names = {v["name"] for v in G["tasks"].values()}
+    assert progress.toast_failed(r, {"cache-report-iii": ("Cache Report III", []), "plan-b": ("Plan B", [])}, names) == ["cache-report-iii"]
+    assert progress.toast_failed(r, {"cache-report": ("Cache Report", [])}, names) == []
+
+
 def test_accepting_quests_keeps_your_route():
     p = Planner(G)
     ids = [t for t, v in G["tasks"].items() if v["region"] in ("Pha Lang Airfield", "Sawmill", "YBL1")]

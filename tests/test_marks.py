@@ -83,6 +83,50 @@ def test_a_marker_keeps_you_on_the_spot():
         assert alone > 90 and off < 20 and said < 40, (pace, turn, alone, off, said)
 
 
+def unseen(pace, turn, goal, moved=None, metres=600, seed=0):
+    """The same walk towards a pin nobody saw on the map. moved: where it is put halfway."""
+    rng = np.random.default_rng(seed)
+    t, T, real = 1000.0, Tracker(), 0.0
+    T.fix(150, 150, t)
+    p = learn.pace(T.how, "?")
+    v = p[0] * T.how["walk"] + p[1] * T.how["run"]
+    while real < metres:
+        t, real = t + 1, real + v
+        T._add("?", pace, turn, turn)
+        e, n = moved if moved and real > metres / 2 else goal
+        T.sight(round(np.hypot(e, n - real)), t, np.degrees(np.arctan2(e, n - real)) + rng.normal(0, 1), 3)
+    g = T.guess(t)
+    return np.hypot((g["x"] - 150) * CELL, (g["y"] - 150) * CELL - real), g["off"], T
+
+
+def test_a_pin_nobody_saw_on_the_map_stops_the_drift():
+    for pace, turn in ((1.3, 0), (.7, 0), (1, 10), (1.25, -8)):
+        alone, _ = walk(pace, turn)
+        off, said, T = unseen(pace, turn, (100, 1000))
+        assert alone > 90 and off < 45 and off < said * 2, (pace, turn, alone, off, said)
+        assert np.hypot(*(T.spot - 150 * CELL - (100, 1000))) < 60
+
+
+def test_an_unseen_pin_that_is_moved_starts_over():
+    off, said, T = unseen(1.2, 0, (0, 1000), (900, 300))
+    assert np.hypot(*(T.spot - 150 * CELL - (900, 300))) < 90 and off < 90, (off, T.spot)
+
+
+def test_your_map_makes_an_unseen_pin_surer():
+    _, _, T = unseen(1.2, 5, (100, 1000), metres=400)
+    before = np.trace(T.cov[4:, 4:])
+    real = 400 // (T.how["walk"] + .0) and T.guess(1e4)
+    T.fix(real["x"], real["y"], 2000.0)
+    assert T.spot is not None and np.trace(T.cov[4:, 4:]) <= before + 1e-6 and T.guess(2000.0)["off"] <= 10
+
+
+def test_a_pin_says_nothing_without_a_start_or_a_direction():
+    T = Tracker()
+    assert not T.sight(400, 1000.0, 90, 3)
+    T.fix(150, 150, 1000.0)
+    assert not T.sight(400, 1001.0) and T.spot is None
+
+
 def test_a_wrong_distance_changes_nothing():
     T = Tracker()
     T.fix(150, 150, 1000.0)
@@ -119,6 +163,12 @@ def test_two_readings_that_go_together_move_you(tmp_path, monkeypatch):
     for k in range(20):                                          # the pin was moved while the helper could not see it
         say(1010.0 + k, 3000)
     assert w.state.d["pin"] is None
+    # and with the map open your arrow takes the dot along, but never in a jump
+    w.track.fix(150, 150, 2000.0)
+    w.strolled((150.1, 150), 2003.0)
+    assert w.track.guess(2003.0)["x"] == 150.1
+    w.strolled((155, 150), 2004.0)
+    assert w.track.guess(2004.0)["x"] == 150.1
 
 
 def test_a_correction_is_no_speed_for_your_teammate():
@@ -131,3 +181,12 @@ def test_a_correction_is_no_speed_for_your_teammate():
     g = T.guess(1000.5)
     assert g["y"] > 150.02 and g["since"] == 1000.0
     assert max(map(abs, team.speed(dict(g, moving=1), 1000.5))) < .001
+
+
+def test_time_out_of_sight_counts_once_and_not_at_every_reading():
+    T = Tracker()
+    T.fix(150, 150, 1000.0)
+    T.blind = 40.0
+    for k in range(12):
+        assert T.mark(150, 155, 488, 1001.0 + k, 0 if k % 4 == 0 else None, 2)
+    assert T.blind == 0 and T.guess(1013.0)["off"] < 30

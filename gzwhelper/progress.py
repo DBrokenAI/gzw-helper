@@ -212,8 +212,23 @@ def toast_at(frame):
     y0, y1, x0, x1 = TOAST
     part = frame[y0:y1, x0:x1].astype(np.int16)
     green = (part[:, :, 1] > 70) & (part[:, :, 1] - part[:, :, 2] > 40) & (part[:, :, 1] - part[:, :, 0] > 15)
-    rows = np.flatnonzero(green.mean(axis=1) > .6)
+    red = (part[:, :, 2] > 90) & (part[:, :, 2] - part[:, :, 1] > 50) & (part[:, :, 2] - part[:, :, 0] > 50)        # its colour for a failed quest
+    rows = np.flatnonzero((green.mean(axis=1) > .6) | (red.mean(axis=1) > .6))
     return int(rows[0]) + y0 if len(rows) else None
+
+
+def toast_failed(rows, quests, names=()):
+    """The quests the message says have failed: their name, and "Task failed" under it."""
+    from rapidfuzz import fuzz
+    rows, out = sorted((r for r in rows if len(plain(r["t"])) > 3), key=lambda r: r["y"]), []
+    for up, r in zip(rows, rows[1:]):
+        if fuzz.ratio("taskfailed", plain(r["t"])) >= 88:
+            name = plain(up["t"])
+            best = max(quests, key=lambda t: fuzz.ratio(name, plain(quests[t][0])), default=None)
+            sure = best and fuzz.ratio(name, plain(quests[best][0]))
+            if sure and sure >= 88 and not any(fuzz.ratio(name, plain(n)) > sure for n in names):
+                out.append(best)
+    return out
 
 
 def toast(rows, quests, names=()):

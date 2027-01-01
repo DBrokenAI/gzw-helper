@@ -18,6 +18,17 @@ MAP_BOX = (156, 1404, 36, 2524)
 PANELS = [(180, 660, 80, 415), (865, 1360, 80, 415)]
 
 
+def brightest(img):
+    """img.max(axis=2), many times faster."""
+    b, g, r = cv2.split(img[..., :3])
+    return cv2.max(cv2.max(b, g), r)
+
+
+def darkest(img):
+    b, g, r = cv2.split(img[..., :3])
+    return cv2.min(cv2.min(b, g), r)
+
+
 def normalise(frame):
     return frame if frame.shape[:2] == (H, W) else cv2.resize(frame, (W, H), interpolation=cv2.INTER_AREA)
 
@@ -170,7 +181,7 @@ def task_marks(frame):
     img = frame[y0:y1, x0:x1]
     free = lambda x, y: not any(a < y < b and c < x < d for a, b, c, d in PANELS)
     box = np.array([[{"#": 187, "+": 137, ".": 0}[c] for c in row] for row in TICK.split("\n")], np.uint8)
-    hit = cv2.matchTemplate(img.max(axis=2), box, cv2.TM_CCOEFF_NORMED)
+    hit = cv2.matchTemplate(brightest(img), box, cv2.TM_CCOEFF_NORMED)
     done = []
     for y, x in sorted(zip(*np.where(hit > .85)), key=lambda p: -hit[p]):
         cx, cy = float(x + x0 + 7.5), float(y + y0 + 7.5)
@@ -215,7 +226,7 @@ def find_pin(frame, scale):
     if not scale:
         return None
     y0, y1, x0, x1 = MAP_BOX
-    white = (frame[y0:y1, x0:x1].min(axis=2) > 205).astype(np.uint8)
+    white = (darkest(frame[y0:y1, x0:x1]) > 205).astype(np.uint8)
     n, _, st, _ = cv2.connectedComponentsWithStats(white, connectivity=4)
     hits = []
     for x, y, w, h, area in st[1:n]:

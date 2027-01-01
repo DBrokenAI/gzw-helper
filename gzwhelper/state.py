@@ -2,15 +2,18 @@
 import json
 import threading
 import time
+from difflib import SequenceMatcher
 from pathlib import Path
 
 
 class State:
     def __init__(self, path):
         self._lists = {}                # what was read of each region's list while you scroll
+        self._absent = {}               # quests missing from the lists on your map, and how many looks in a row
+        self._scroll, self.names = None, {}          # the same of the whole list, and the quests' names
         self._map = {}                  # what the last looks at your map said of each quest
         self.path, self.lock, self._written = Path(path), threading.RLock(), None
-        self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
+        self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "doubt": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
         if self.path.exists():
             try:
                 self.d.update(json.loads(self.path.read_text("utf8")))
@@ -38,6 +41,8 @@ class State:
                 old = self.d["tasks"].get(tid, {})
                 if status == "seen":      # name visible but no status word: keep what we knew
                     status = old.get("status", "seen")
+                elif now > self.d["doubt"].get(tid, now):
+                    self.d["doubt"].pop(tid, None)
                 if old.get("status") != status:
                     self.d["fixes"].pop(tid, None)   # the game moved on, so an old correction lapses
                 self.d["tasks"][tid] = {**({"list": old["list"]} if "list" in old else {}), "status": status, "at": now}
@@ -66,37 +71,116 @@ class State:
             self.d["map_read"] = now if said else self.d.get("map_read")
         return changed
 
+    def see_lists(self, lists, kind, now=None):
+        """The lists on the left of your map: what should be on one and is not, three looks in a row, you no longer have.
+        kind: {quest: "hideout" or "contracts"}. Returns the ones let go."""
+        now, out = now or time.time(), set()
+        with self.lock:
+            for k, (found, all_on, all_free) in lists.items():
+                out |= {t for t, v in self.d["tasks"].items() if kind.get(t) == k and t not in found and (v["status"] == "active" and all_on or v["status"] == "available" and all_free)}
+            if not lists:
+                return []
+            self._absent = {t: self._absent.get(t, (0, 0)) for t in out}
+            gone = []
+            for t, (n, last) in self._absent.items():
+                if now - last >= 1.5:
+                    self._absent[t] = n + 1, now
+                if self._absent[t][0] >= 3:
+                    gone.append(t)
+            for t in gone:
+                if self.d["tasks"][t]["status"] == "active":
+                    self.see_tasks({t: "off"}, now)
+                else:
+                    del self.d["tasks"][t]
+                self._absent.pop(t)
+        return gone
+
     def see_groups(self, groups, region, now=None):
-        """The game says how many quests each region has. Once that many were read
-        while you scroll, any other quest remembered there is gone from your list.
-        region: {task: its region in the guide}. Returns the ones let go."""
+        """The game says how many quests each region has. Once that many were read while you scroll, any other
+        quest remembered there is gone from your list. region: {task: its region in the guide}. Returns the ones let go."""
+        return self.see_list({"groups": groups, "top": False, "end": False, "bad": False}, region, now)
+
+    def see_list(self, view, region, now=None):
+        """One view of your Tasks while you scroll. A region counts as read when as many quests were seen as its heading
+        says. A region you have nothing in any more has no heading at all, so once everything from the top down to the
+        finished quests went by, whatever was not in it is gone too."""
         now, gone = now or time.time(), []
         with self.lock:
-            for name, n, ids in groups:
+            s = self._scroll
+            if not s or now - s["at"] > 60:                     # you opened your Tasks anew
+                s = self._scroll = {"since": now, "at": now, "last": set(), "mine": set(), "top": False, "end": False, "bad": False, "full": False}
+                self._lists = {}
+            s["at"] = now
+            here = {("head", g[0]) for g in view["groups"] if g[0]} | {t for g in view["groups"] for t in g[2]}
+            if here:
+                if not here & s["last"]:                        # scrolled so fast that something in between was not seen
+                    s.update(top=False, end=False, bad=False, seen=set())
+                s["last"] = here
+                s["seen"] = s.get("seen", set()) | {h[1] for h in here if isinstance(h, tuple)}
+                for k in ("top", "end", "bad"):
+                    s[k] = s[k] or view[k]
+            for name, n, ids, *odd in view["groups"]:
+                odd = {o.strip().lower() for o in (odd[0] if odd else ())}
+                s["mine"].update(ids)
                 if name is None:                # heading out of view: they belong where they were last listed
                     for t in ids:
                         g = self._lists.get(self.d["tasks"].get(t, {}).get("list") or region.get(t))
-                        if g and now - g["at"] < 60:
+                        if g:
                             g["ids"].add(t)
                             g["at"] = now
+                    above = next((g for g in self._lists.values() if g["ids"] & set(ids)), None)
+                    if odd and above:
+                        above["odd"] |= odd
                     continue
                 g = self._lists.get(name)
-                if not g or g["n"] != n or now - g["at"] > 60:
-                    g = self._lists[name] = {"n": n, "ids": set()}
+                if not g or g["n"] != n:
+                    g = self._lists[name] = {"n": n, "ids": set(), "odd": set()}
                 g["ids"].update(ids)
+                g["odd"] |= odd
                 g["at"] = now
                 for t in ids:
                     self.d["tasks"].setdefault(t, {"status": "seen", "at": now})["list"] = name
-            for name, g in self._lists.items():
-                if g["at"] != now or len(g["ids"]) != g["n"]:
+            done = {k for k, g in self._lists.items() if len(g["ids"]) + len(g["odd"]) == g["n"]}
+            odd = {o for g in self._lists.values() for o in g["odd"]}
+            s["full"] = bool(s["top"] and s["end"] and not s["bad"] and s.get("seen") and s["seen"] <= done)
+            for t, v in list(self.d["tasks"].items()):
+                at = v.get("list", region.get(t))
+                if t in s["mine"] or v["at"] >= s["since"] or v["status"] not in ("active", "available", "seen") or not (s["full"] or at in done and self._lists[at]["at"] == now):
                     continue
-                for t, v in list(self.d["tasks"].items()):
-                    if t not in g["ids"] and now - v["at"] > 60 and v["status"] in ("active", "available", "seen") and v.get("list", region.get(t)) == name:
-                        del self.d["tasks"][t]
-                        self.d["fixes"].pop(t, None)
-                        self.d["goals"].pop(t, None)
-                        gone.append(t)
+                if any(SequenceMatcher(None, o, self.names.get(t, t.replace("-", " ")).lower()).ratio() > .45 for o in odd):
+                    continue                                    # it may well be the name that could not be read
+                del self.d["tasks"][t]
+                for k in ("fixes", "goals", "doubt"):
+                    self.d.setdefault(k, {}).pop(t, None)
+                gone.append(t)
+            if s["full"]:
+                self.d["list_full"] = now
+                for t in s["mine"]:
+                    self.d["doubt"].pop(t, None)
         return gone
+
+    def on_list(self):
+        """The quests seen among your own while you scroll through Tasks just now."""
+        return self._scroll["mine"] if self._scroll and time.time() - self._scroll["at"] < 60 else set()
+
+    def scrolled(self):
+        """How far the reading of your Tasks is: {"regions": [[name, seen, of]], "full"}, or None when you are not at it."""
+        with self.lock:
+            s = self._scroll
+            if not s or time.time() - s["at"] > 25:
+                return None
+            return {"regions": [[k, min(len(g["ids"]) + len(g["odd"]), g["n"]), g["n"]] for k, g in self._lists.items()], "top": s["top"], "end": s["end"], "full": s["full"]}
+
+    def doubts(self, ids, now=None):
+        """You died, and most quests fail with that. The game says it nowhere, so these count as not certain until seen again."""
+        now = now or time.time()
+        with self.lock:
+            self.d["doubt"].update({t: now for t in ids if self.status(t) == "active"})
+
+    def sure(self):
+        """You say that you still have them all."""
+        with self.lock:
+            self.d["doubt"] = {}
 
     def _losses(self, before, found, now):
         """Which tasks failed while you were on them, and which came through it."""

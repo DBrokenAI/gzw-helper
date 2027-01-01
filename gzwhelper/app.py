@@ -2,6 +2,7 @@
 import argparse
 import ctypes
 import json
+import os
 import re
 import threading
 import time
@@ -32,7 +33,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.18"
+VERSION = "1.19"
 
 
 class Helper:
@@ -41,6 +42,7 @@ class Helper:
         self.align = json.loads((root / "data" / "map" / "align.json").read_text("utf8"))
         self.state = State(state_path or root / "data" / "state.json")
         self.planner = Planner(self.guide)
+        self.state.names = {t: v["name"] for t, v in self.guide["tasks"].items()}
         self.plan_key = self.plan = None
         self.before = []                # routes to go back to with Undo
         self.near = []                  # quests close to your trip it may ask about
@@ -62,6 +64,8 @@ class Helper:
             self.state.one_name()
         self.updates = None
         self.planning = threading.RLock()       # two pages asking at once must not plan into each other's list
+        if "started" not in self.state.d:          # from before trips were started and finished: you are on the one you have
+            self.state.d["started"] = time.time() if self.state.d.get("trip") or self.state.d.get("shared") else None
         self.team = Team(self.state, self.guide, self.here, quests=self.open_quests, zones=self.open_zones, order=self.watcher.telling, done=self.finished, trip=self.going)
         self.watcher.mate_order, self.watcher.steps_of, self.watcher.quest_places = self.mate_order, self.steps_of, self.quest_places
         self._places = (0, None, {})
@@ -162,7 +166,9 @@ class Helper:
         been = self.visited(pos, {t for t, s in tasks.items() if s in ("active", "off")}, {t for t, s in tasks.items() if s in ("done", "failed")})
         now = [f for f in fights if time.time() - f["last"] < 600]
         key = json.dumps([tasks, bool((g1 := self.watcher.track.live()) and g1.get("flying")), pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
-                          [z["state"] for z in self.planner.lz], sorted(been), theirs, [o["id"] for _, o in offers], going, sorted(wants.items()), self.team.each(), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+                          [z["state"] for z in self.planner.lz], sorted(been), theirs, bool(st.d.get("started")), [o["id"] for _, o in offers], going, sorted(wants.items()), self.team.each(), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+        if st.d.get("started") and not theirs and not self.held():            # home again, or not touched for hours: that trip is over
+            st.d["started"] = None
         if key != self.plan_key:            # planning only when something changed keeps the processor free
             self.plan_key, self.plan = key, self.planner.plan(tasks | {t: "active" for t in guests}, pos, have, details, goals, built, now, outposts, been, time.time(), keep=self.held(), guests=guests)
             self.hold(self.plan["stops"])
@@ -201,7 +207,7 @@ class Helper:
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "health": w.health(), "read_at": w.read_at(), "body": w.body(),
+            "health": w.health(), "read_at": w.read_at(), "body": w.body(), "started": bool(st.d.get("started")), "doubt": dict(st.d["doubt"]), "scroll": st.scrolled(), "unread": len(w._roll), "list_full": st.d.get("list_full"),
             "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), "whose": self.team.whose(), "quests": self.team.lists(), "going": going, "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
             "position": pos, "guess": pos and w.track.guess(), "away": w.away, "base": st.d["places"].get("base"), "order": self.order(), "steps": {t: {k: dict(v) for k, v in s.items()} for t, s in list(st.d["steps"].items())}, "left": st.d.get("left"), "tasks_read": st.d.get("tasks_read"), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
             "tasks": {t: dict(self.task(t, tasks.get(t) or ("theirs" if t in extra | mates | set(wants) else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
@@ -258,7 +264,7 @@ class Helper:
     def remember(self):
         """So Undo can bring back the route as it is now."""
         d = self.state.d
-        self.before = self.before[-19:] + [json.dumps({k: d.get(k) for k in ("trip", "shared", "asked")})]
+        self.before = self.before[-19:] + [json.dumps({k: d.get(k) for k in ("trip", "shared", "asked", "started")})]
 
     def undo(self):
         with self.state.lock:
@@ -276,7 +282,7 @@ class Helper:
             if not trip:
                 raise ValueError
             left = [p for p in trip["route"] if not p["been"]] or trip["route"]
-            old = json.dumps({k: st.d.get(k) for k in ("trip", "shared", "asked")})
+            old = json.dumps({k: st.d.get(k) for k in ("trip", "shared", "asked", "started")})
             if d["kind"] == "held":
                 r = dict(st.d["trip"], skip=list(st.d["trip"].get("skip", [])))
             elif d["kind"] == "team":           # from here on it is a route of its own
@@ -377,7 +383,22 @@ class Helper:
             pos = self.placed()
             if self.watcher.away or pos and base and hypot(pos["x"] - base[0], pos["y"] - base[1]) < 2:
                 return None
-        return dict(h, mates=bool(self.team.secret), no=list(self.asking()["no"])) if h and time.time() - h["at"] < 4 * 3600 else None
+        return dict(h, mates=bool(self.team.secret), no=list(self.asking()["no"]), started=bool(self.state.d.get("started"))) if h and time.time() - h["at"] < 4 * 3600 else None
+
+    def trip_do(self, do):
+        """You start the trip on your page, or finish it: with stops left those quests simply stay open for a next one."""
+        d = self.state.d
+        with self.state.lock:
+            if do == "start" and (d.get("shared") or d.get("trip")):
+                self.remember()
+                d["started"] = time.time()
+            elif do == "finish" and d.get("started"):
+                self.remember()
+                d.update(trip=None, shared=None, asked={"add": {}, "no": {}}, started=None)
+            else:
+                raise ValueError
+            self.plan_key = None
+        self.state.save()
 
     def hold(self, stops):
         first = next((s for s in stops if s.get("held")), None) or next((s for s in stops if not s["over"]), None)
@@ -430,7 +451,7 @@ class Helper:
         if yes:
             with self.state.lock:
                 self.remember()
-                self.state.d["shared"], self.plan_key = o["route"], None
+                self.state.d["shared"], self.state.d["started"], self.plan_key = o["route"], time.time(), None
         self.team.answer(route, yes)
         self.plan_key = None
 
@@ -484,7 +505,37 @@ class Helper:
                     self.dwell.pop(k, None)
                 elif now - self.dwell.setdefault(k, now) > 20:
                     been[k] = now
-        return set(been) | done
+        # Stops you ticked off yourself: whatever kind they are, and whoever's quest it is.
+        ticks = self.state.d.setdefault("ticks", [])
+        ticks[:] = [t for t in ticks if now - t["at"] < 12 * 3600]
+        hit = lambda p: any(hypot(p["x"] - t["x"], p["y"] - t["y"]) < .8 and set(p["tasks"]) <= set(t["tasks"]) for t in ticks)
+        return set(been) | done | {k for k, (p, _) in points.items() if hit(p)}
+
+    def stop_done(self, d):
+        """Done with a whole stop, or not after all. d: x, y, tasks, and the steps that were still open there."""
+        known = self.guide["tasks"]
+        x, y, tasks = float(d["x"]), float(d["y"]), [t for t in d["tasks"][:20] if t in known]
+        if not tasks:
+            raise ValueError
+        ticks = self.state.d.setdefault("ticks", [])
+        if d["done"] is True:
+            steps = [{"task": s["task"], "text": str(s["text"])[:400], "x": s.get("x"), "y": s.get("y")} for s in d["steps"][:20] if s["task"] in tasks]
+            for s in steps:
+                self.progress.mark(self.step(s), "you")
+            ticks.append({"x": x, "y": y, "tasks": tasks, "steps": steps, "at": time.time()})
+        else:
+            for t in [t for t in ticks if hypot(t["x"] - x, t["y"] - y) < .8 and set(t["tasks"]) & set(tasks)]:
+                ticks.remove(t)
+                for s in t["steps"]:
+                    self.progress.clear(self.step(s))
+        self.state.save()
+
+    def step(self, d):
+        """A step as the page names it. Steps with the same words are told apart by their place."""
+        h = {"task": d["task"], "text": str(d["text"])[:400]}
+        if h["task"] not in self.guide["tasks"]:
+            raise ValueError
+        return next((dict(s, task=h["task"]) for s in self.steps_of(h["task"]) if s.get("twin") and s["text"] == h["text"] and [s["x"], s["y"]] == [d.get("x"), d.get("y")]), h)
 
     def looking(self):
         """What you are looking at right now, and whether it is worth taking."""
@@ -659,10 +710,10 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/body", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/body", "/done", "/trip", "/still", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer"):
                 return self.send(b"", "text/plain", 403)
             try:
-                d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2000)))
+                d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 12000)))
                 if self.path == "/practice":
                     helper.watcher.practice.switch(bool(d["on"]))
                     return self.send(b"{}", "application/json")
@@ -702,14 +753,21 @@ def handler(helper, port=PORT):
                 if self.path == "/undo":
                     helper.undo()
                     return self.send(b"{}", "application/json")
+                if self.path == "/still":
+                    helper.state.sure()
+                    helper.state.save()
+                    return self.send(b"{}", "application/json")
+                if self.path == "/trip":
+                    helper.trip_do(d["do"])
+                    return self.send(b"{}", "application/json")
+                if self.path == "/done":
+                    helper.stop_done(d)
+                    return self.send(b"{}", "application/json")
                 if self.path == "/body":
                     helper.watcher.got_body()
                     return self.send(b"{}", "application/json")
                 if self.path == "/step":
-                    h = {"task": d["task"], "text": str(d["text"])[:400]}
-                    if h["task"] not in helper.guide["tasks"]:
-                        raise ValueError
-                    h = next((dict(s, task=h["task"]) for s in helper.steps_of(h["task"]) if s.get("twin") and s["text"] == h["text"] and [s["x"], s["y"]] == [d.get("x"), d.get("y")]), h)
+                    h = helper.step(d)
                     helper.progress.mark(h, "you") if d["done"] else helper.progress.clear(h)
                     return self.send(b"{}", "application/json")
                 if self.path == "/pick":
@@ -737,7 +795,7 @@ def handler(helper, port=PORT):
                     if d["on"] and not route:
                         raise ValueError
                     with helper.state.lock:
-                        helper.state.d["shared"] = route
+                        helper.state.d["shared"], helper.state.d["started"] = route, time.time() if route else None
                     helper.state.save()
                     return self.send(b"{}", "application/json")
                 task, status = d["task"], d["status"]
@@ -888,6 +946,8 @@ def main():
         except KeyboardInterrupt:
             pass
     else:
+        # The game needs the graphics card for itself: the processor draws this window.
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--disable-gpu"
         import webview
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GrayZoneHelper")      # its own taskbar button, not Python's
         if busy(args.port):

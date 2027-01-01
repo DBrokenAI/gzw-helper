@@ -4,6 +4,8 @@ import threading
 import time
 from pathlib import Path
 
+from collections import deque
+
 import cv2
 import numpy as np
 
@@ -16,6 +18,8 @@ from .track import MOVING, Tracker
 BODY = 3600             # seconds what you carried stays on your body (patch notes of February 2025)
 
 class Watcher(threading.Thread):
+    _roll, _roll_small, _lists_at, _lists_n = (), None, 0.0, 0
+    _reader = threading.Lock()
     order = told_order = None                       # the helicopter you ordered
     mate_order = staticmethod(lambda: None)         # or a teammate did
 
@@ -48,6 +52,9 @@ class Watcher(threading.Thread):
         self._wait_until = 0.0
         self._takeoff = self._air_shot = self._full = None
         self._said, self._twin = {}, {}
+        self._roll, self._roll_small = deque(), None                 # your Tasks while you scroll, to be read in order
+        self._lists_at, self._lists_n = 0.0, 0
+        self._after, self._after_at = deque(maxlen=16), 0.0          # what came on screen right after you died
         self._full_at, self.notes_dir = 0.0, Path(root) / "data" / "notices"
         self.progress, self.steps_of = progress.Progress(state), lambda t: guide["tasks"][t]["spots"]
         self._air_at, self._no_line, self.flights = 0.0, 0, flight.Notes(Path(root) / "data" / "flights")
@@ -65,9 +72,7 @@ class Watcher(threading.Thread):
         threading.Thread(target=self.items_seen, daemon=True).start()
         while not self.stop_flag.wait(0.8):
             try:
-                if self.ocr is None:
-                    from .ocr import Ocr
-                    self.ocr = Ocr(threads=2)
+                self.reader()
                 if cap is None or cap.closed:
                     if cap and not capture.user32.IsWindow(cap.hwnd):
                         self.track.lose()
@@ -166,6 +171,8 @@ class Watcher(threading.Thread):
         g, old = self.track.guess(now), self.body()
         known = g and not g["lost"] and not g.get("flying")
         self.state.d["body"] = {"x": g["x"] if known else None, "y": g["y"] if known else None, "off": g["off"] if known else None, "at": now, "again": bool(old)}
+        with self.state.lock:
+            self.state.doubts([t for t in self.state.d["tasks"] if self.guide["tasks"].get(t, {}).get("region") != "Hideout"], now)
 
     def leave(self, how):
         """You are out of the raid: the last place says nothing about where you start next."""
@@ -239,11 +246,34 @@ class Watcher(threading.Thread):
                 self.state.d["fit"] = self.fit.known
         return self.fit.menu(raw)
 
+    def rolling(self, menu, at):
+        """Keeps every new view of your Tasks, so you can scroll as fast as you like: reading them can wait."""
+        y0, y1, x0, x1 = readers.TASK_LIST
+        part = cv2.cvtColor(mapread.normalise(menu)[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        small = cv2.resize(part, (80, 126), interpolation=cv2.INTER_AREA).astype(np.int16)
+        if (self._roll_small is None or np.abs(small - self._roll_small).mean() > .6) and len(self._roll) < 80:
+            self._roll_small = small
+            self._roll.append((at, part))
+
+    def unroll(self, budget=1.2):
+        """Reads the kept views, oldest first. Returns whether some are left."""
+        t = time.time()
+        while self._roll and time.time() - t < budget:
+            at, part = self._roll.popleft()
+            y0, _, x0, _ = readers.TASK_LIST
+            rows = [dict(r, x=r["x"] + x0, x2=r["x2"] + x0, y=r["y"] + y0, y2=r["y2"] + y0) for r in readers.lines(self.ocr, cv2.cvtColor(part, cv2.COLOR_GRAY2BGR), (0, part.shape[0], 0, part.shape[1]))]
+            self.listed(rows, at)
+            if not self._roll:
+                self.state.save()
+        return bool(self._roll)
+
     def look(self, frame, now=None):
         now = now or time.time()
         tab = screens.active_tab(frame)
         self.tab = tab
         self.opened(tab, now)
+        if self._roll and self.unroll() and tab in ("tasks", None):
+            return False                                # first what you scrolled past, in its order
         if self._late and tab != "tasks":               # you accepted something and left at once: read that last picture now
             late, self._late = self._late, None
             self.read("tasks", mapread.normalise(late[1]), late[0])
@@ -264,7 +294,11 @@ class Watcher(threading.Thread):
             self.fights(mapread.normalise(frame), now)      # a new circle is too small to count as a change
             self.pinned(mapread.normalise(frame))
             self.steps_on_map(mapread.normalise(frame), now)
-            marks = mapread.places(mapread.greens(mapread.normalise(frame))[2], self._scale)       # your squad walking on
+            self.map_lists(self.ocr, mapread.normalise(frame), now)
+            arrow, _, mates = mapread.greens(mapread.normalise(frame))
+            marks = mapread.places(mates, self._scale)       # your squad walking on
+            if arrow:
+                self.strolled(mapread.places([arrow], self._scale)[0], now)
             if marks:
                 self.squad(marks, now)
             f = self.track.flight
@@ -316,10 +350,19 @@ class Watcher(threading.Thread):
                 seen = at
                 menu = self.fit.menu(frame)
                 tab = screens.active_tab(menu)
-                cap.pace = cap.quick if tab is None and not self.away else .2
+                cap.pace = cap.quick if tab is None and not self.away else .1 if tab == "tasks" else .2
+                if tab == "tasks":
+                    self.rolling(menu, at)
+                else:
+                    self._roll_small = None
                 if at - self._full_at > .5 and (top := progress.toast_at(menu)) is not None:
                     y0, (_, y1, x0, x1) = top, progress.TOAST
                     self._full_at, self._full = at, (at, menu[y0:y1, x0:x1].copy())
+                if tab is None and at - self._dead_at < 60 and at - self._after_at > .25:
+                    small = cv2.resize(menu, (1600, 900), interpolation=cv2.INTER_AREA)
+                    if not self._after or np.abs(small[::8, ::8].astype(np.int16) - self._after[-1][1][::8, ::8]).mean() > 1:
+                        self._after_at = at
+                        self._after.append((at, small))
                 if tab is None:
                     self.walk(self.fit.game(frame), at)
                 else:
@@ -360,6 +403,15 @@ class Watcher(threading.Thread):
             self.practice.keep(now, old[1], view, frame, dt=round(now - old[0], 3), heading=heading and round(heading, 1),
                                rate=rate, move=move and [None if v is None else round(v, 2) for v in move])
 
+    def strolled(self, spot, now):
+        """You walk on with the map open: your arrow moves and the map does not, so the dot goes along."""
+        was = self.track.fixed
+        if was and not self.track.flight and now > was[2]:
+            far = flight.metres(was[:2], spot)
+            if 3 < far < 9 * (now - was[2]) + 3 and now - was[2] < 30:
+                self.state.see_position(spot, now)
+                self.track.fix(*spot, now)
+
     def pinned(self, frame):
         """Your own waypoint on the open map: from then on the distance on your compass says where you are."""
         spot = mapread.find_pin(frame, self._scale)
@@ -376,25 +428,39 @@ class Watcher(threading.Thread):
             way, sure = marks.bearing(heading, off, hud.STEP) if off is not None else (None, None)
             if kind == "pin":
                 pin = self.state.d.get("pin")
-                if pin and not self.track.mark(*pin, metres, now, way, sure) and self.track.odd >= 6:
-                    self.state.d["pin"] = None          # moved while the helper could not see it: wait for your map
+                if not pin:
+                    self.track.sight(metres, now, way, sure)
+                elif not self.track.mark(*pin, metres, now, way, sure) and self.track.odd >= 6:
+                    self.state.d["pin"] = None          # moved while the helper could not see it: work out the new place
             else:
                 near = self.track.fits([(z["x"], z["y"]) for z in self.guide["lz"]], metres)
                 if len(near) == 1:
                     self.track.mark(*near[0], metres, now, way, sure, 10)
 
+    def reader(self):
+        """The one text reader: both threads that read share it, for it takes about 90 MB."""
+        with self._reader:
+            if self.ocr is None:
+                from .ocr import Ocr
+                self.ocr = Ocr(threads=2)
+        return self.ocr
+
     def items_seen(self):
         """Reads names off the screen on its own, so the dot never waits for it."""
-        ocr = None
         while not self.stop_flag.wait(.12):
             shot, self._shot = self._shot, None
             strip, self._mark_shot = self._mark_shot, None
             if strip and marks.boxes(strip[1]):
                 try:
-                    if ocr is None:
-                        from .ocr import Ocr
-                        ocr = Ocr(threads=1)
+                    ocr = self.reader()
                     self.marked(ocr, *strip)
+                except Exception as e:
+                    self.fault(e)
+                    self.stop_flag.wait(1)
+            if self._after:
+                try:
+                    ocr = self.reader()
+                    self.lost_quests(ocr, *self._after.popleft())
                 except Exception as e:
                     self.fault(e)
                     self.stop_flag.wait(1)
@@ -402,27 +468,21 @@ class Watcher(threading.Thread):
             full, self._full = self._full, None
             if full:
                 try:
-                    if ocr is None:
-                        from .ocr import Ocr
-                        ocr = Ocr(threads=1)
+                    ocr = self.reader()
                     self.message(ocr, *full)
                 except Exception as e:
                     self.fault(e)
                     self.stop_flag.wait(1)
             if air:
                 try:
-                    if ocr is None:
-                        from .ocr import Ocr
-                        ocr = Ocr(threads=1)
+                    ocr = self.reader()
                     self.ordered(ocr, *air)
                 except Exception as e:
                     self.fault(e)
                     self.stop_flag.wait(1)
             if shot:
                 try:
-                    if ocr is None:
-                        from .ocr import Ocr
-                        ocr = Ocr(threads=1)
+                    ocr = self.reader()
                     self.item_look(ocr, *shot)
                 except Exception as e:
                     self.fault(e)
@@ -454,6 +514,22 @@ class Watcher(threading.Thread):
         covers += [(z["x"], z["y"] + up) for z in self.guide["lz"] for up in (0, .4)] + ([tuple(base)] if (base := st.d["places"].get("base")) else [])
         st.see_map(*questmap.tell(questmap.marks(frame, todo), self._scale, quests, known, covers), now)
 
+    def map_lists(self, ocr, frame, now, anew=False):
+        """The long-term contracts and hideout tasks on the left of the map: a few looks each time you open it."""
+        if not anew and (now - self._lists_at < 1.5 or self._lists_n >= 4 and now - self._lists_at < 20):
+            return
+        self._lists_n = self._lists_n + 1 if now - self._lists_at < 20 else 1
+        self._lists_at = now
+        kind = {t: "contracts" if v["type"] == "Long Term Contract" else "hideout" for t, v in self.guide["tasks"].items() if v["type"] == "Long Term Contract" or v["region"] == "Hideout"}
+        rows = readers.lines(ocr, frame, readers.MAP_LISTS)
+        if anew:
+            self.state.see_tasks(readers.read_task_list([r for r in rows if r["y2"] < readers.MAP_TASKS[1]], self.matcher, self.state.d["faction"]), now)
+        lists = readers.read_map_lists(rows, self.matcher, self.state.d["faction"])
+        for found, *_ in lists.values():
+            self.state.see_tasks(found, now)
+        if self.state.see_lists(lists, kind, now):
+            self.state.save()
+
     def panel_on_map(self, frame, now):
         """A quest you clicked on the map: the same panel with boxes as on the Tasks screen."""
         y0, y1, x0, x1 = readers.PANEL_TITLE
@@ -476,6 +552,21 @@ class Watcher(threading.Thread):
                 out.append((hit[0], box))
         return out
 
+    def lost_quests(self, ocr, now, frame):
+        """The screens you click through after you died: the quests they name have failed."""
+        rows = readers.lines(ocr, frame, (0, frame.shape[0], 0, frame.shape[1]))
+        with self.state.lock:
+            active = {t for t in self.state.d["tasks"] if self.state.status(t) == "active"}
+        lost = readers.read_failed(rows, self.matcher, self.state.d["faction"], active)
+        if lost:
+            self.state.see_tasks({t: "failed" for t in lost}, now)
+            self.state.save()
+        if lost or any("fail" in r["t"].lower() for r in rows):          # kept on this PC, to learn what this screen looks like
+            self.notes_dir.mkdir(parents=True, exist_ok=True)
+            if len(list(self.notes_dir.glob("dead_*.jpg"))) < 60:
+                cv2.imwrite(str(self.notes_dir / f"dead_{int(now * 10)}_{len(lost)}.jpg"), frame, [1, 85])
+        return lost
+
     def message(self, ocr, now, part):
         """The box at the bottom right: is it about a step of your quests?"""
         big = cv2.resize(part, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
@@ -486,6 +577,8 @@ class Watcher(threading.Thread):
         self._said = {k: t for k, t in self._said.items() if now - t < 20} | {said: now}
         names = {t: (v["name"], self.steps_of(t)) for t, v in self.guide["tasks"].items() if self.state.status(t) == "active"}
         done = progress.toast(rows, names, {v["name"] for v in self.guide["tasks"].values()})
+        for t in progress.toast_failed(rows, names, {v["name"] for v in self.guide["tasks"].values()}):
+            self.state.see_tasks({t: "failed"}, now)
         for g in done:
             if g.get("whole"):
                 self.progress.complete(g["task"], now)
@@ -637,8 +730,7 @@ class Watcher(threading.Thread):
                 self.track.fix(*r["position"], now)
                 self.scan.fix(now, r["position"])
             flight = None if r["position"] else self.flying(frame, now)
-            rows = readers.lines(self.ocr, frame, readers.MAP_TASKS)
-            st.see_tasks(readers.read_task_list(rows, self.matcher, st.d["faction"]), now)
+            self.map_lists(self.ocr, frame, now, True)
             rows = readers.lines(self.ocr, frame, readers.MAP_VIEW)
             st.d["faction"] = st.d["faction"] or readers.read_faction(rows)
             places = readers.read_places(rows, r["scale"], self.guide["lz"], self.regions, frame)
@@ -654,13 +746,7 @@ class Watcher(threading.Thread):
             self.fights(frame, now)
         elif tab == "tasks":
             who = self.matcher, st.d["faction"], self.regions
-            rows = readers.lines(self.ocr, frame, readers.TASK_LIST)
-            found = readers.read_tasks_tab(rows, *who)
-            st.see_tasks(found, now)
-            if found:                           # a bright line in the game can look like this tab for a moment
-                st.d["tasks_read"] = now
-                self._open[2] = True
-            st.see_groups(readers.read_task_groups(rows, *who), {t: v["region"] for t, v in self.guide["tasks"].items()}, now)
+            self.listed(readers.lines(self.ocr, frame, readers.TASK_LIST), now)
             panel = readers.read_task_panel(readers.lines(self.ocr, frame, readers.TASK_PANEL), *who, frame=frame)
             if panel:
                 st.see_panel(panel, now)
@@ -677,6 +763,20 @@ class Watcher(threading.Thread):
             self.sample(tab, frame)
         elif tab == "vendors":
             self.sample(tab, frame)
+
+    def listed(self, rows, now):
+        """One view of the list on the Tasks screen."""
+        st = self.state
+        who = self.matcher, st.d["faction"], self.regions
+        found = readers.read_tasks_tab(rows, *who)
+        view, mine = readers.read_task_view(rows, *who), st.on_list()
+        mine = mine | {t for g in view["groups"] for t in g[2]}
+        # a quest can stand among the finished ones from last time, and among yours again
+        st.see_tasks({t: s for t, s in found.items() if s not in ("done", "failed") or t not in mine}, now)
+        if found:                           # a bright line in the game can look like this tab for a moment
+            st.d["tasks_read"] = now
+            self._open[2] = True
+        st.see_list(view, {t: v["region"] for t, v in self.guide["tasks"].items()}, now)
 
     def destination(self, name):
         """Where a flight goes, by the name in the air traffic list."""

@@ -1,6 +1,6 @@
 """Decides where to go next and what matters there. No screen reading in here."""
-from collections import defaultdict
-from itertools import permutations
+from collections import OrderedDict, defaultdict
+from itertools import pairwise, permutations
 from math import hypot
 from statistics import median
 
@@ -55,22 +55,81 @@ def shortest(start, points, exits=()):
     return best, length(best)
 
 
+# Walks worked out before: most of the time only something else in the plan has changed.
+_HAND, _REST = OrderedDict(), OrderedDict()
+
+
+def _same(points, exits):
+    return tuple((p["x"], p["y"], tuple((t, tuple(v)) for t, v in p["steps"].items()), tuple((t, tuple(v)) for t, v in p["after"].items())) for p in points), tuple((z["x"], z["y"]) for z in exits)
+
+
+def by_hand(start, points, exits):
+    """in_order(shortest(...)) for more points than can all be tried, on tables of the distances instead of working
+    each one out again, and remembered. The same order and length to the last digit."""
+    n, key = len(points), ((start["x"], start["y"]), _same(points, exits))
+    if key not in _HAND:
+        far, first = [[dist(a, b) for b in points] for a in points], [dist(start, p) for p in points]
+        out = [min((dist(p, z) for z in exits), default=0) for p in points]
+        clash = [[early([p, q]) is not None for q in points] for p in points]
+
+        def length(o):
+            return first[o[0]] + sum([far[a][b] for a, b in pairwise(o)]) + out[o[-1]]
+
+        def wrong(o):
+            for i, p in enumerate(o):
+                row = clash[p]
+                for j in range(i + 1, n):
+                    if row[o[j]]:
+                        return i, j
+            return None
+        left, best = list(range(n)), []
+        while left:
+            row = far[best[-1]] if best else first
+            best.append(min(left, key=row.__getitem__))
+            left.remove(best[-1])
+        better, now = True, length(best)
+        while better:
+            better = False
+            for i in range(n - 1):
+                for j in range(i + 2, n + 1):
+                    new = best[:i] + best[i:j][::-1] + best[j:]
+                    if (l := length(new)) < now - 1e-9:
+                        best, now, better = new, l, True
+        for _ in range(n ** 2):
+            if not (late := wrong(best)):
+                break
+            best.insert(late[1], best.pop(late[0]))
+        better = True
+        while better:
+            better, now = False, length(best)
+            tries = [best[:i] + best[i:j][::-1] + best[j:] for i in range(n) for j in range(i + 2, n + 1)]
+            for i in range(n):
+                rest = best[:i] + best[i + 1:]
+                tries += [rest[:j] + [best[i]] + rest[j:] for j in range(n) if j != i]
+            for l, _, new in sorted((l, k, o) for k, o in enumerate(tries) if (l := length(o)) <= now - 1e-9):
+                if not wrong(new):
+                    best, better = new, True
+                    break
+        _HAND[key] = best, length(best)
+        while len(_HAND) > 600:
+            _HAND.popitem(last=False)
+    _HAND.move_to_end(key)
+    order, l = _HAND[key]
+    return [points[i] for i in order], l
+
+
 def ways(points, exits):
     """The shortest walk past all points and out that keeps the steps of each quest in their order, from any
     start: a function start -> (order, length). None when there are too many points to try them all."""
     n = len(points)
     if n > 10:
         return None
-    need = [sum(1 << i for i, p in enumerate(points) if p is not q and early([q, p])) for q in points]
-    far = [[dist(a, b) for b in points] for a in points]
-    full, rest = (1 << n) - 1, {}
-    for done in range(full, 0, -1):             # from the end back: what is left to walk once these are done
-        for last in range(n):
-            if done >> last & 1:
-                if done == full:
-                    rest[done, last] = min((dist(points[last], z) for z in exits), default=0), None
-                else:
-                    rest[done, last] = min(((far[last][k] + rest[done | 1 << k, k][0], k) for k in range(n) if not done >> k & 1 and need[k] & ~done == 0), default=(float("inf"), None))
+    key = _same(points, exits)
+    need, rest = _REST.get(key) or _table(points, exits)
+    _REST[key] = need, rest
+    _REST.move_to_end(key)
+    while len(_REST) > 80:
+        _REST.popitem(last=False)
 
     def way(start):
         length, k = min((dist(start, points[i]) + rest[1 << i, i][0], i) for i in range(n) if not need[i]) if not all(need) else (float("inf"), 0)
@@ -83,6 +142,22 @@ def ways(points, exits):
             k = rest[done, k][1]
         return order, length
     return way
+
+
+def _table(points, exits):
+    """For ways(): which stops each one has to wait for, and the best way on from every state."""
+    n = len(points)
+    need = [sum(1 << i for i, p in enumerate(points) if p is not q and early([q, p])) for q in points]
+    far = [[dist(a, b) for b in points] for a in points]
+    full, rest = (1 << n) - 1, {}
+    for done in range(full, 0, -1):             # from the end back: what is left to walk once these are done
+        for last in range(n):
+            if done >> last & 1:
+                if done == full:
+                    rest[done, last] = min((dist(points[last], z) for z in exits), default=0), None
+                else:
+                    rest[done, last] = min(((far[last][k] + rest[done | 1 << k, k][0], k) for k in range(n) if not done >> k & 1 and need[k] & ~done == 0), default=(float("inf"), None))
+    return need, rest
 
 
 def steady(start, order, old, exits=(), fixed=False):
@@ -515,7 +590,8 @@ class Planner:
         on = {g["task"] for s in keep["stops"] for g in s["goals"]}         # a next step of a quest you are on is no new quest
         close = lambda g, far: any(hypot(g["x"] - x, g["y"] - y) <= far for x, y in keep["order"])
         # Another quest only joins by itself when all of it lies beside the way. Otherwise you are asked (nearby).
-        whole = {t for t, l in have.items() if all(close(g, 1.5) for g in l)}
+        # Once you started the trip, you are always asked.
+        whole = set() if keep.get("started") else {t for t, l in have.items() if all(close(g, 1.5) for g in l)}
         beside = lambda g: g["task"] not in keep.get("no", ()) and (close(g, WHOLE) if g["task"] in on else g["task"] in whole)
         skipped = lambda g: any(hypot(g["x"] - s["x"], g["y"] - s["y"]) < .8 for s in keep.get("skip", ()))
         groups, used = [[] for _ in keep["stops"]], []
@@ -770,10 +846,7 @@ class Planner:
         # of no use when the quest starts at another one.
         walked = lambda s, o: dist(s, o[0]) + sum(dist(a, b) for a, b in zip(o, o[1:])) + min(dist(o[-1], z) for z in exits)
 
-        def by_hand(s):
-            o = in_order(shortest(s, points, exits)[0], lambda o: walked(s, o))
-            return o, walked(s, o)
-        way_from = ways(points, exits) or by_hand
+        way_from = ways(points, exits) or (lambda s: by_hand(s, points, exits))
         if first:
             lz, (order, best) = min(usable, key=lambda z: dist(z, first)), way_from(first)
             best += dist(lz, first)

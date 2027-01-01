@@ -344,3 +344,39 @@ def test_every_quest_of_your_teammate_is_on_your_page(h, monkeypatch):
     monkeypatch.setattr(h.team, "lists", lambda: {"a" * 12: his})
     v = h.view()
     assert v["quests"] == {"a" * 12: his} and [v["tasks"][t]["status"] for t in new] == ["theirs"] * 2 and v["tasks"][h.ids[0]]["status"] == "active"
+
+
+def test_done_finishes_the_whole_stop_and_can_be_taken_back(h):
+    start(h)
+    ahead = lambda: [p for p in trip(h)["route"] if not p["been"]]
+    first, rest = ahead()[0], [xy(p) for p in ahead()[1:]]
+    assert rest
+    say = {"x": first["x"], "y": first["y"], "tasks": first["tasks"]}
+    steps = [{"task": t, "text": s["text"], "x": s.get("x"), "y": s.get("y")} for t in first["tasks"] for s in h.steps_of(t) if "x" in s and abs(s["x"] - first["x"]) + abs(s["y"] - first["y"]) < .1]
+    h.stop_done(dict(say, done=True, steps=steps))
+    assert [xy(p) for p in ahead()] == rest                      # the next one is next, in the same order
+    h.stop_done(dict(say, done=False, steps=[]))
+    assert xy(first) in [xy(p) for p in ahead()] and len(ahead()) == len(rest) + 1
+    h.stop_done(dict(say, done=True, steps=[]))                  # a search area, or a quest that is not yours: no step to tick
+    assert [xy(p) for p in ahead()] == rest
+    with pytest.raises(ValueError):
+        h.stop_done(dict(say, tasks=["nothing"], done=True, steps=[]))
+
+
+def test_a_trip_starts_and_finishes_when_you_say_so(h):
+    start(h)
+    assert not h.view()["started"]
+    with pytest.raises(ValueError):
+        h.trip_do("finish")
+    h.trip_do("start")
+    was = [xy(p) for p in trip(h)["route"]]
+    assert h.view()["started"]
+    r = h.held()                                                 # a quest right beside the way asks, it does not join
+    g = dict(h.planner._goals(h.ids[0], None, None)[0], task="new", x=r["order"][0][0] + .9, y=r["order"][0][1])
+    own = [x for s in r["stops"] for x in s["goals"]]
+    joins = lambda k: {x["task"] for s in h.planner._held(k, own + [g], {"new", *h.ids}, set(), lambda l: {"tasks": [x["task"] for x in l], "goals": l}) for x in s["goals"]}
+    assert "new" in joins(dict(r, started=False)) and "new" not in joins(r)
+    h.trip_do("finish")
+    assert not h.view()["started"]
+    h.undo()
+    assert h.view()["started"] and [xy(p) for p in trip(h)["route"]] == was

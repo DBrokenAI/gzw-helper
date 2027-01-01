@@ -1,7 +1,10 @@
 """Text reading on the processor only, so the graphics card stays with the game."""
 import hashlib
 import logging
+import threading
 from collections import OrderedDict
+
+import numpy as np
 
 KEEP = 4000                     # lines remembered, a few hundred bytes each
 
@@ -24,7 +27,7 @@ class Ocr:
         logging.getLogger("RapidOCR").setLevel(logging.ERROR)
         from rapidocr import RapidOCR
         _calm()
-        self.known = OrderedDict()
+        self.known, self.whole, self.lock = OrderedDict(), OrderedDict(), threading.Lock()
         self.engine = RapidOCR(params={
             "EngineConfig.onnxruntime.intra_op_num_threads": threads,
             "EngineConfig.onnxruntime.inter_op_num_threads": 1,
@@ -55,7 +58,13 @@ class Ocr:
         return TextRecOutput(imgs=img, txts=tuple(t for t, _ in said), scores=tuple(s for _, s in said), word_results=tuple(None for _ in said), elapse=0.0)
 
     def __call__(self, img):
-        r = self.engine(img)
-        if r is None or r.boxes is None:
-            return []
-        return [(t, b, float(s)) for t, b, s in zip(r.txts, r.boxes, r.scores)]
+        """A picture that is the same to the last pixel says the same. One at a time: the readers share this."""
+        key = img.shape, hashlib.blake2b(np.ascontiguousarray(img), digest_size=16).digest()
+        with self.lock:
+            if key not in self.whole:
+                r = self.engine(img)
+                self.whole[key] = [] if r is None or r.boxes is None else [(t, b, float(s)) for t, b, s in zip(r.txts, r.boxes, r.scores)]
+                while len(self.whole) > 60:
+                    self.whole.popitem(last=False)
+            self.whole.move_to_end(key)
+            return list(self.whole[key])

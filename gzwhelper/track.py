@@ -48,6 +48,7 @@ class Tracker:
         self.bins, self.blind = {}, 0.0         # seconds moved each way, by how fast the ground went by
         self.leg = None                         # the walk since the last sure place, kept apart to learn from
         self.cov, self.odd, self.marked = None, 0, 0.0      # how sure the start is, readings that do not fit, last one that did
+        self.spot = None                        # a pin nobody saw on the map: where it must be, in metres; then cov has two more rows
         self.bias = 0.0, 0.0                    # how far off your steps are right now: pace (share) and direction (radians)
         self.course = None
         self.heading = self.last = self.flight = None
@@ -120,9 +121,9 @@ class Tracker:
         e = a * np.exp(-1j * turn)
         d, off = e * (1 + s), self._share() / 1.3
         P = np.diag([((self.extra + 8) / 1.3) ** 2] * 2 + [off ** 2, (.5 * off) ** 2]) if self.cov is None else self.cov
-        F = np.eye(4)
+        F = np.eye(len(P))
         F[:2, 2], F[:2, 3] = (e.real, e.imag), (d.imag, -d.real)
-        Q = np.diag([.5 + PATCHY * m + 4 * min(self.blind, 120) ** 2] * 2 + [PACE_DRIFT * m, TURN_DRIFT * m])
+        Q = np.diag([.5 + PATCHY * m + 4 * min(self.blind, 120) ** 2] * 2 + [PACE_DRIFT * m, TURN_DRIFT * m] + [0] * (len(P) - 4))
         return np.array([self.fixed[0] * CELL + d.real, self.fixed[1] * CELL + d.imag]), F @ P @ F.T + Q
 
     def mark(self, x, y, metres, now, way=None, sure=None, loose=5):
@@ -132,41 +133,92 @@ class Tracker:
         with self.lock:
             if not self.fixed or self.flight or metres < 15:
                 return False
-            p, C = self._ahead()
-            goal = np.array([x, y]) * CELL
-            z0 = np.array([*p, *self.bias])
-            z = z0.copy()
-            for _ in range(4):                          # the circle bends: look again from the new place
-                v = goal - z[:2]
-                r = max(hypot(*v), 1.0)
-                H, miss, R = [[*(-v / r), 0, 0]], [metres - r], [loose ** 2 + 4]
-                if way is not None:
-                    H.append([-v[1] / r ** 2, v[0] / r ** 2, 0, 0])
-                    miss.append(radians((way - degrees(atan2(v[0], v[1])) + 180) % 360 - 180))
-                    R.append(radians(sure) ** 2 + (loose / r) ** 2)
-                H, R = np.array(H), np.diag(R)
-                K = C @ H.T @ np.linalg.inv(H @ C @ H.T + R)
-                z = z0 + K @ (np.array(miss) + H @ (z - z0))
-            D = (np.eye(4) - K @ H) @ C
-            far = max(hypot(*(goal - p)), 1.0)
-            u = (goal - p) / far
-            if (metres - far) ** 2 > 12 * (u @ C[:2, :2] @ u + R[0, 0]) or hypot(*(z - z0)[:2]) ** 2 > 16 * np.trace(C[:2, :2]):
-                self.odd += 1
+            if not self._toward(np.array([x, y]) * CELL, metres, now, way, sure, loose):
                 return False
-            self._settle(z, D)
-            off, t0, blind = self._off(D), self.fixed[2], self.blind
-            self.odd, self.bins, self.extra, self.marked = 0, {}, 0, now
-            self.blind = 0.0 if off < 30 else min(blind, 30.0)
-            x, y = z[:2] / CELL
-            self.fixed = float(x), float(y), t0          # the time stays that of your last map check: nothing jumped
-            self.nudged = tuple(round(a + float(b) / CELL, 4) for a, b in zip(self.nudged, z[:2] - p))
-            new = off < 16 and self._walked(float(x), float(y), now)
+            x, y, _ = self.fixed
+            off = self._off(self.cov)
+            new = off < 16 and self._walked(x, y, now)
             if off < 16 and not self.leg:
-                self._start(float(x), float(y), now)
+                self._start(x, y, now)
             legs, had = self.d["legs"], self.d["model"]
         if new:
             self._learn(legs, had)
         return True
+
+    def _toward(self, goal, metres, now, way, sure, loose):
+        """Moves the guess to where a reading agrees with it. goal: the place read, in metres, or None for self.spot,
+        whose own place is then pulled along as far as that is the unsure one."""
+        p, C = self._ahead()
+        n, own = len(C), goal is None
+        z0 = np.array([*p, *self.bias, *(self.spot if n > 4 else [])])
+        z = z0.copy()
+        for _ in range(4):                          # the circle bends: look again from the new place
+            v = (z[4:] if own else goal) - z[:2]
+            r = max(hypot(*v), 1.0)
+            H, miss, R = [np.zeros(n)], [metres - r], [loose ** 2 + 4]
+            H[0][:2] = -v / r
+            if way is not None:
+                H.append(np.zeros(n))
+                H[1][:2] = -v[1] / r ** 2, v[0] / r ** 2
+                miss.append(radians((way - degrees(atan2(v[0], v[1])) + 180) % 360 - 180))
+                R.append(radians(sure) ** 2 + (loose / r) ** 2)
+            H, R = np.array(H), np.diag(R)
+            if own:
+                H[:, 4:] = -H[:, :2]
+            K = C @ H.T @ np.linalg.inv(H @ C @ H.T + R)
+            z = z0 + K @ (np.array(miss) + H @ (z - z0))
+        D = (np.eye(n) - K @ H) @ C
+        v = (z0[4:] if own else goal) - p
+        far = max(hypot(*v), 1.0)
+        h = np.zeros(n)
+        h[:2] = v / far
+        if own:
+            h[4:] = -h[:2]
+        if (metres - far) ** 2 > 12 * (h @ C @ h + R[0, 0]) or hypot(*(z - z0)[:2]) ** 2 > 16 * np.trace(C[:2, :2]):
+            self.odd += 1
+            return False
+        self._settle(z, D)
+        t0 = self.fixed[2]
+        self.odd, self.bins, self.extra, self.marked = 0, {}, 0, now
+        self.blind = 0.0                    # what was missed is in cov by now: counted once, not at every reading
+        x, y = z[:2] / CELL
+        self.fixed = float(x), float(y), t0          # the time stays that of your last map check: nothing jumped
+        self.nudged = tuple(round(a + float(b) / CELL, 4) for a, b in zip(self.nudged, z[:2] - p))
+        return True
+
+    def sight(self, metres, now, way=None, sure=None):
+        """A pin is above the compass, but nobody saw where it was put on the map. The first look says where it must be,
+        as well as the helper knows where you are; from then on it keeps your steps from adding up mistakes."""
+        with self.lock:
+            if not self.fixed or self.flight or metres < 15 or self.blind > 60:
+                return False
+            if self.spot is not None:
+                if self._toward(None, metres, now, way, sure, 1):
+                    return True
+                if self.odd < 6:
+                    return False
+                self.cov, self.spot, self.odd = self.cov[:4, :4], None, 0       # it was moved: start over with the new one
+            if way is None:
+                return False
+            p, C = self._ahead()
+            t = radians(way)
+            u, side = np.array([np.sin(t), np.cos(t)]), np.array([np.cos(t), -np.sin(t)])
+            J = np.vstack([np.eye(4), np.eye(4)[:2]])
+            P = J @ C @ J.T
+            P[4:, 4:] += 5 * np.outer(u, u) + (metres * radians(sure)) ** 2 * np.outer(side, side)
+            self.cov, self.spot, self.bins, self.extra = (P + P.T) / 2, p + metres * u, {}, 0
+            self.fixed = float(p[0] / CELL), float(p[1] / CELL), self.fixed[2]
+            self.blind = 0.0
+            return True
+
+    def _known(self, x, y):
+        """The unseen pin, once your map says where you are: (place, how sure), to keep for the next walk."""
+        if self.spot is None or self.flight:
+            return None
+        p, C = self._ahead()
+        K = C[4:, :2] @ np.linalg.inv(C[:2, :2] + np.eye(2) * (8 / 1.3) ** 2)
+        D = C[4:, 4:] - K @ C[:2, 4:]
+        return self.spot + K @ (np.array([x, y]) * CELL - p), (D + D.T) / 2
 
     def fits(self, places, metres, loose=10):
         """Which of these places can be that far away: [(x, y)]."""
@@ -185,6 +237,8 @@ class Tracker:
     def _settle(self, z, D):
         self.cov = (D + D.T) / 2
         self.bias = float(np.clip(z[2], -.4, .5)), float(np.clip(z[3], -.5, .5))
+        if len(z) > 4:
+            self.spot = z[4:]
 
     @staticmethod
     def _off(C):
@@ -258,8 +312,13 @@ class Tracker:
                 off = hypot(g["x"] - x, g["y"] - y) * CELL
                 self.d["checks"] = (self.d["checks"] + [[round(off), round(far), round(now), round(abs(complex(dx, dy) - alone))]])[-20:]     # the last: by your steps alone
                 self._pull(dx, dy, learn.went(learn.PLAIN, bins)[0])
+        pin = self._known(x, y) if self.fixed else None
         self.clear()                    # what was off on the last walk says nothing about the next one: tried on 80 walks
         self.fixed, self.extra = (x, y, now), 0
+        if pin:
+            C = np.zeros((6, 6))
+            C[:4, :4], C[4:, 4:] = self._ahead()[1], pin[1]
+            self.cov, self.spot = C, pin[0]
         self._start(x, y, now)
         return new
 

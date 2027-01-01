@@ -8,7 +8,7 @@ from math import hypot
 import cv2
 import numpy as np
 
-from .mapread import MAP_BOX, PANELS, task_marks
+from .mapread import MAP_BOX, PANELS, brightest, task_marks
 from .match import FACTION_REGION
 
 KINDS = (("Side Quest", 70, 84), ("Contract Quest", 98, 108), ("Epic Quest", 22, 33), ("Long Term Contract", 170, 180))
@@ -35,7 +35,7 @@ def marks(frame, todo=None):
     y0, y1, x0, x1 = MAP_BOX
     img = frame[y0:y1, x0:x1]
     out = [(True, k, x, y) for x, y in (task_marks(frame)[1] if todo is None else todo) if (k := _kind(frame, x, y, 11))]
-    dark = cv2.morphologyEx((img.max(axis=2) < 26).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    dark = cv2.morphologyEx((brightest(img) < 26).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     for x, y, w, h, _ in cv2.connectedComponentsWithStats(dark)[2][1:]:
         if 23 <= w <= 33 and 23 <= h <= 33 and abs(w - h) <= 5:
             cx, cy = x + w / 2 + x0, y + h / 2 + y0
