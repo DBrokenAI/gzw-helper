@@ -165,9 +165,10 @@ def test_the_route_does_not_run_back_and_forth():
     d = lambda a, b: hypot(a["x"] - b["x"], a["y"] - b["y"])
     ln = lambda o: d(pos, o[0]) + sum(map(d, o, o[1:])) + d(o[-1], out[0])
     best = in_order(P, ln)
-    got = steady(pos, best, pts, out, foot=True)
-    assert ln(got) < 29 < ln(P) and got.index(P[1]) < got.index(P[7])
-    assert steady(pos, best, [(p["x"], p["y"]) for p in got], out, foot=True) == got        # and it stays that way
+    assert ln(best) < 29 < ln(P) and best.index(P[1]) < best.index(P[7])
+    got = steady(pos, best, pts, out)
+    assert got.index(P[1]) < got.index(P[7]) and [p for p in got if p not in (P[1], P[7])] == [p for p in P if p not in (P[1], P[7])]     # yours stays, however long
+    assert steady(pos, best, [(p["x"], p["y"]) for p in got], out) == got
 
 
 def test_what_is_right_beside_you_comes_first():

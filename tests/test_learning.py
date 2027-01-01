@@ -123,12 +123,13 @@ def test_accepting_quests_keeps_your_route():
     assert moved <= looked * .05, (moved, looked)
 
 
-def test_the_route_lets_go_when_its_quests_are_done():
+def test_the_route_stays_when_its_quests_are_done():
     p = Planner(G)
     a = p.plan({"timber": "active", "sunny-skies": "active"}, None, {})["stops"][0]
     rest = {t: "active" for t in ("timber", "sunny-skies") if t not in a["tasks"] + [x for s in a["then"] for x in s["tasks"]]}
     after = p.plan(rest | {t: "done" for t in a["tasks"]}, None, {}, keep=p.hold(a))["stops"]
-    assert not any(s.get("held") for s in after)
+    assert after[0]["held"] and after[0]["over"] and after[0]["region"] == a["region"] and after[0]["out"]["name"] == a["out"]["name"]
+    assert {(r["x"], r["y"]) for r in after[0]["route"]} == {(r["x"], r["y"]) for r in a["route"]} and all(r["been"] for r in after[0]["route"])
 
 
 def test_glued_names_are_the_right_quest():
@@ -261,8 +262,11 @@ def test_it_asks_before_a_quest_joins_your_trip(tmp_path, monkeypatch):
     h.state.d["asked"]["no"].clear()
     h.plan_key = None
     h.view(), h.answer(mate, "add"), h.view()
-    mates.clear()                                                   # they finished it or left
-    assert mate not in route(h.view())
+    mates.clear()                                                   # they left for a moment: nothing is finished
+    assert [r["been"] for r in yours(h.view())["route"] if mate in r["tasks"]] and not any(r["been"] for r in yours(h.view())["route"] if mate in r["tasks"])
+    mates[free] = "active"                                          # back, and their quest is finished: still on your route, as done
+    assert all(r["been"] for r in yours(h.view())["route"] if mate in r["tasks"]) and mate in route(h.view())
+    mates.clear()
     if own in kinds:
         h.answer(own, "add")
         assert own in route(h.view())

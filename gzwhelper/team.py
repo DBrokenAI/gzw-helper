@@ -65,7 +65,8 @@ def number(v, low, high):
 
 
 class Team:
-    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: [], order=lambda: None):
+    def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: [], order=lambda: None, done=lambda: []):
+        self.done = done
         self.quests, self.zones, self.order, self.told = quests, zones, order, lambda x, y: None
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
@@ -150,9 +151,10 @@ class Team:
                 q, here = self.quests(), {i for i, m in list(self.mates.items()) if m["at"]}
                 lz, o = self.zones(), self.order()
                 fly = o and (o[0], o[1], round(o[2] / 4))
-                if here and (q, lz, here, fly) != told or time.time() - told_at > 30:
-                    told, told_at = (q, lz, here, fly), time.time()
-                    self.tell({"r": None, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
+                did = self.done()
+                if here and (q, lz, here, fly, did) != told or time.time() - told_at > 30:
+                    told, told_at = (q, lz, here, fly, did), time.time()
+                    self.tell({"r": None, "d": did, "z": lz, "f": o and [o[0], o[1], round(o[2] - time.time())], "q": [[t for t, s in q.items() if s == k][:60] for k in ("active", "available")]})
             except Exception as e:          # never take the helper down with it
                 print("team:", e)
 
@@ -257,6 +259,8 @@ class Team:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true")}
+                did = d.get("d")
+                self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d") or []
                 if d.get("z") is not None:              # the landing zones they have unlocked
                     self.mates[who]["z"] = [z for z in d["z"][:120] if z in {l["name"] for l in self.guide["lz"]}]
                     f, names = d.get("f"), {l["name"] for l in self.guide["lz"]} | {"Base Camp"}
@@ -292,6 +296,11 @@ class Team:
                     for t, s in (m.get("q") or {}).items():
                         out[t] = "active" if "active" in (s, out.get(t)) else s
         return out
+
+    def finished(self):
+        """Places where a teammate's own quest is done, as their helper tells it: {"quest@x,y"}."""
+        with self.lock:
+            return {k for m in self.mates.values() if time.time() - m["at"] < GONE for k in m.get("d") or ()}
 
     def ordered(self):
         """The helicopter a teammate ordered last: (from, to, when it picks up), or None."""

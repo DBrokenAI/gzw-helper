@@ -118,3 +118,113 @@ def test_a_team_trip_becomes_a_route_you_can_change(h, monkeypatch):
     h.change({"kind": "team", "do": "order", "stops": r[::-1]})
     s = trip(h, "shared")
     assert s["own"] and [xy(p) for p in s["route"]] == r[::-1]
+
+
+def same_route(a, b):
+    near = lambda p, r: any(abs(p["x"] - q["x"]) < .8 and abs(p["y"] - q["y"]) < .8 for q in r["route"])     # a pin for two quests moves to what is left
+    return len(a["route"]) == len(b["route"]) and all(near(p, b) for p in a["route"]) and [a[k]["name"] for k in ("lz", "out")] == [b[k]["name"] for k in ("lz", "out")] and a["region"] == b["region"]
+
+
+@pytest.mark.parametrize("how", ["done", "failed", "gone"])
+def test_finishing_quests_never_changes_the_route(h, how):
+    h.watcher.away = None
+    t, seen = start(h), []
+    for q in [q for q in h.ids if any(q in p["tasks"] for p in t["route"])]:
+        if how == "gone":
+            del h.state.d["tasks"][q]
+        else:
+            h.state.see_tasks({q: how})
+        seen.append(q)
+        h.plan_key = None
+        v = h.view()
+        now = next(s for s in v["plan"]["stops"] if s.get("held"))
+        assert same_route(now, t)
+        ahead = [p["tasks"] for p in now["route"] if not p["been"]]
+        assert ahead == [l for p in t["route"] if (l := [i for i in p["tasks"] if i not in seen])]
+        assert all(i in v["tasks"] for p in now["route"] for i in p["tasks"])           # the page needs their names
+    assert now["over"] and v["plan"]["stops"][0] is now
+    h.state.see_tasks({seen[1]: "active"})                     # it was misread: back in its own place
+    h.plan_key = None
+    assert [p["tasks"] for p in trip(h)["route"] if not p["been"]] == [[seen[1]] for p in t["route"] if seen[1] in p["tasks"]]
+
+
+def test_walking_about_never_changes_the_route(h):
+    t = start(h)
+    for p in t["route"][::-1]:
+        h.state.see_position((p["x"] + .5, p["y"]))
+        h.plan_key = None
+        now = trip(h)
+        assert same_route(now, t) and [xy(q) for q in now["route"]] == [xy(q) for q in t["route"]]
+
+
+def test_a_finished_route_makes_room_once_you_are_home(h):
+    t = start(h)
+    h.state.see_tasks({q: "done" for q in h.ids})
+    other = next(k for k, v in G["tasks"].items() if v["spots"] and v["region"] not in (t["region"], "Hideout") and k not in h.ids)
+    h.state.see_tasks({other: "active"})
+    assert trip(h)["over"]
+    h.watcher.away, h.plan_key = "menu", None
+    h.view()
+    h.plan_key = None
+    assert other in trip(h)["tasks"] and not trip(h)["over"]
+
+
+def test_places_with_the_same_step_do_not_pile_up(h):
+    h.state.see_tasks({"plan-b": "active"})
+    for _ in range(6):
+        h.plan_key = None
+        h.view()
+        for s in h.state.d["trip"]["stops"]:
+            k = [(g["task"], g["text"], g["x"], g["y"]) for g in s["goals"]]
+            assert len(k) == len(set(k))
+
+
+def test_standing_at_a_teammates_stop_is_no_progress(h, monkeypatch):
+    t = start(h)
+    q = h.ids[0]
+    h.state.d["shared"] = share.unpack(share.pack(t), h.guide)
+    del h.state.d["tasks"][q]                                   # only your teammate has this one
+    wants, told = {q: "active"}, set()
+    monkeypatch.setattr(h.team, "wants", lambda: wants)
+    monkeypatch.setattr(h.team, "finished", lambda: told)
+    p = next(p for p in trip(h, "shared")["route"] if p["tasks"] == [q])
+    monkeypatch.setattr(h.watcher.track, "live", lambda: {"x": p["x"], "y": p["y"], "off": 5, "lost": False, "since": 0})
+    clock = app.time.time()
+    monkeypatch.setattr(app.time, "time", lambda: clock)
+    been = lambda: next(s["been"] for s in trip(h, "shared")["route"] if xy(s) == xy(p))
+    for _ in range(5):
+        clock += 30
+        assert not been()
+    told.add(f"{q}@{p['x']:.2f},{p['y']:.2f}")                  # their helper says so
+    assert been()
+    told.clear()
+    assert not been()
+
+
+def test_the_team_trip_you_take_stays(h, monkeypatch):
+    start(h)
+    monkeypatch.setattr(h.team, "wants", lambda: {t: "active" for t in h.ids})
+    v = h.view()
+    i, t = next((i, s) for i, s in enumerate(v["plan"]["stops"]) if s.get("team"))
+    h.choose(i, t["region"])
+    h.state.see_tasks({h.ids[0]: "done"})
+    assert sorted(xy(p) for p in trip(h, "shared")["route"]) == sorted(xy(p) for p in t["route"])
+
+
+def test_a_teammate_dropping_out_keeps_the_landing_zones(h, monkeypatch):
+    zones, t = h.planner.lz, start(h)
+    there = {t["lz"]["name"], t["out"]["name"]}
+    have = {n: 1 for n in there}
+    monkeypatch.setattr(h.team, "unlocked", lambda: (have, 1))
+    h.team.secret = b"x"
+    h.state.d["places"]["absent"] = {n: 2 for n in there}
+    h.state.d["places"]["lz"] = {z["name"]: [z["x"], z["y"]] for z in zones if z["name"] not in there}
+    h.plan_key = None
+    assert same_route(trip(h), t)
+    have.clear()
+    for _ in range(2):
+        h.plan_key = None
+        assert same_route(trip(h), t)
+    h.team.secret = None                                        # you left the team: nobody can order it any more
+    h.plan_key = None
+    assert not there & {trip(h)[k]["name"] for k in ("lz", "out")}

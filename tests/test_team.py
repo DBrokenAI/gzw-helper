@@ -149,3 +149,21 @@ def test_an_older_helper_still_moves_smoothly(tmp_path):
     a.tell()
     assert .04 < b.view()["mates"][0]["vx"] < .06
     a.leave(), b.leave()
+
+
+def test_finished_steps_travel_to_the_team(tmp_path):
+    air, did = Air(), ["proof-of-concept@150.10,140.20"]
+    a = Team(State(tmp_path / "a.json"), G, spot(150, 140), [("one", 1)], air.link, quests=lambda: {"proof-of-concept": "active"}, done=lambda: list(did))
+    b = Team(State(tmp_path / "b.json"), G, spot(151, 141), [("one", 1)], air.link)
+    a.start(), b.join(a.invite())
+    b.tell()
+    until = time.time() + 4
+    while not b.finished() and time.time() < until:
+        time.sleep(.1)
+    assert b.finished() == set(did)
+    a.tell()                                                        # an ordinary message does not wipe them
+    assert b.finished() == set(did)
+    a.stop.set()
+    a.tell({"d": ["not-a-quest@1,2", 5]})
+    assert not b.finished()
+    a.leave(), b.leave()

@@ -437,6 +437,12 @@ class Watcher(threading.Thread):
         elif camp and steady >= 3 and self._by_menu and self.track.flight:      # you did not get on after all
             (_, x, y), self._by_menu = self._by_menu["from"], None
             self.track.hint(x, y, now, 60)
+        elif camp and steady >= 3 and not self.away and not self.track.flight:
+            # Only base camp has all seven tabs, so that is where you are: no need to open your map for it.
+            base, g = self.state.d["places"].get("base"), self.track.guess(now)
+            known = g and not g["lost"] and g["since"] > self.state.d.get("left", 0)
+            if base and (not known or flight.metres((g["x"], g["y"]), tuple(base)) > 1000):
+                self.moved(tuple(base), now, 100)
 
     def boarding(self, now, view, heading, move):
         """Notices that the helicopter left with you."""

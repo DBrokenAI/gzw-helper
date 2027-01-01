@@ -256,3 +256,29 @@ def test_your_map_says_it_already_flies(helper, ocr):
     assert w.track.flight and abs(w.track.flight["end"] - (now + 51)) < 1
     g = w.track.guess(now)
     assert 146.45 < g["y"] < 170.0 and g["flying"]["to"] == "Echo 1"
+
+
+def test_the_menu_of_base_camp_says_where_you_are(helper):
+    w, st, now = helper.watcher, helper.state, time.time()
+    st.d["places"]["base"] = list(BASE[1:])
+
+    def sit(since, camp, long):
+        for i in range(int(long * 10) + 1):
+            w.left_camp(since + i / 10, camp)
+    w.track.fix(150, 150, now - 60)
+    w.leave("menu")                                         # out of the raid: the old place is gone
+    sit(now + 1, True, 5)
+    assert helper.placed() is None                          # still in the main menu
+    w.away = None
+    sit(now + 10, False, 5)
+    assert helper.placed() is None                          # the menu in the field says nothing
+    sit(now + 20, True, 2)
+    assert helper.placed() is None
+    sit(now + 30, True, 4)
+    assert (helper.placed()["x"], helper.placed()["y"]) == (round(BASE[1], 2), BASE[2])
+    w.track.fix(133.0, 170.5, now + 40)                     # a real map look is better and stays
+    sit(now + 41, True, 5)
+    assert round(w.track.guess(now + 47)["x"], 1) == 133.0
+    w.track.fly(*BASE[1:], now + 50, 90, LZ["Echo 1"], guess=True)
+    sit(now + 51, True, 5)
+    assert w.track.flight

@@ -399,14 +399,15 @@ const region=r=>r==='Hunters Paradise'?"Hunter's Paradise":r==='YBL1'?'YBL-1':r|
 const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}},load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 
-let S=null,L=null,tab=load('tab','trip'),pickKey=null,drawn='',finding=null,card=null;
+let S=null,L=null,tab=load('tab','trip'),pickKey=load('pick',null),drawn='',finding=null,card=null;
 const on=Object.assign({tasks:true,lz:true,weapons:true,gear:true,valuables:true,locks:true,pvp:true,cop:true,medical:false,ammo:false},load('layers',{}));
 const all=s=>[...s.tasks,...s.pick_up,...(s.theirs||[])],stopKey=s=>s.shared?'shared':s.team?'team':s.held?'held':s.region+all(s).join();
 const OWN={enemy:['Enemy','#ff5a55'],yours:['Yours','#4b95ff'],neutral:['Neutral','#b9bdb4']};
 const ABC='ABCDEFGHIJ';
-const picked=()=>S.plan.stops.find(s=>stopKey(s)===pickKey)||S.plan.stops.find(s=>s.shared&&!s.over)||S.plan.stops.find(s=>s.held)||S.plan.stops[0];
+// The route you look at stays the one you look at, also when it is finished, until you pick another or are back home.
+const picked=()=>{const l=S.plan.stops,s=l.find(s=>stopKey(s)===pickKey&&!(s.over&&S.away))||l.find(s=>s.shared&&!s.over)||l.find(s=>s.held)||l[0],k=s?stopKey(s):null;if(s&&k!==pickKey)pickKey=k;if(s&&(s.shared||s.held)&&load('pick',null)!==k)store('pick',k);return s};
 // The trip you pick stays yours: new quests join it or wait in another trip, they never swap it.
-async function takeTrip(s){if(!s.shared&&!s.team&&!s.held){const k=stopKey(s),ok=await tell('/pick',{i:S.plan.stops.findIndex(t=>stopKey(t)===k),region:s.region});pickKey=ok?'held':k;await poll()}else pickKey=stopKey(s);drawn='';render();frame('trip')}
+async function takeTrip(s){if(!s.shared&&!s.held){const k=stopKey(s),ok=await tell('/pick',{i:S.plan.stops.findIndex(t=>stopKey(t)===k),region:s.region});pickKey=ok?(s.team?'shared':'held'):k;await poll()}else pickKey=stopKey(s);drawn='';render();frame('trip')}
 
 // ---------------------------------------------------------------- changing the route yourself
 let editing=false,peek=null,allTrips=false,moreAdd=false,dragging=null;
@@ -700,7 +701,7 @@ const view={
   {const i=el('img'),r=L.regions[s.region]||s;i.src=shot?'/photo/'+shot.src.split('/').pop():'/wide/'+r.x.toFixed(2)+'_'+r.y.toFixed(2);i.alt='';hero.prepend(i)}out.push(hero);
   const fly=chip('heli','var(--you)','i'),b=s.back,post=b&&(OWN[b.owner][0]+' when your map last showed it, '+ago(b.at));let step=0;
   if(S.unsure)out.push(el('div','warn',svg('task',17),el('span','','You died or travelled. Open your map once, so failed quests drop out here.')));
-  if(s.over)out.push(el('div','warn',svg('check',17),el('span','','You have been to every stop here. Fly out and hand in what you have, or pick another trip below.')));
+  if(s.over)out.push(el('div','warn',svg('check',17),el('span','','You have been to every stop here. Fly out and hand in what you have, or pick another trip above.')));
   const more=s.held&&!s.over&&S.plan.stops.filter(o=>!o.held&&!o.shared&&!o.team&&!o.over&&o.score>s.score*1.3+10).sort((a,b)=>b.score-a.score)[0];
   if(more)out.push(el('div','warn safe',svg('route',17),el('span','','A trip to '+region(more.region)+' would now get you more. '),button('btn',()=>takeTrip(more),'Switch')));
   {const e=elsewhere(s)||shorter(s);if(e)out.push(e)}
@@ -709,11 +710,11 @@ const view={
   // The next few steps; the rest of the way on request.
   const landed=!s.walk&&S.position&&!S.guess?.flying&&gap(S.position,s.lz)<4;     // you are there: the flight is done, walk on from where you stand
   const goto=s.route.filter(p=>!p.been).map((p,i)=>landed&&!i&&!b?.take?{...p,cells:gap(S.position,p),way:wayTo(S.position,p)}:p),gone=s.route.filter(p=>p.been),fromPos=s.walk||b?.take;
-  const stop=(p,i)=>button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?(p.tasks.every(t=>S.tasks[t].status!=='active'||doAt(s,p,t).every(g=>['map','tasks','notice','you','reach'].includes(doneHow(t,g)?.how)))?'Done':'Been there'):p.cells<.5?(s.walk||landed?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name+(ours.includes(t)&&!s.shared?' (teammate)':'')).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p)),p.been?null:(()=>{const l=p.tasks.flatMap(t=>openAt(s,p,t));return el('span','do',l[0].text+(l.length>1?' (and '+(l.length-1)+' more here)':''))})(),...(p.been?[]:p.tasks.flatMap(t=>lockAt(s,p,t)).slice(0,3).map(x=>el('span','lk',svg('key',14,'var(--key)'),x)))));
+  const stop=(p,i)=>button('leg'+(p.been?' been':''),()=>go(p,2.2),el('i','num',p.been?svg('check',16):++step),el('div','',el('b','',p.been?(p.tasks.every(t=>S.tasks[t].status==='failed')?'Failed':p.tasks.every(t=>S.tasks[t].status!=='active'||doAt(s,p,t).every(g=>['map','tasks','notice','you','reach'].includes(doneHow(t,g)?.how)))?'Done':'Been there'):p.cells<.5?(s.walk||landed?'You are right there':'You land right there'):(i||b?.take?'Then ':'Walk ')+far(p.cells)+' '+p.way),el('span','',p.tasks.map(t=>S.tasks[t].name+(ours.includes(t)&&!s.shared?' (teammate)':'')).join(', ')+(p.rough?'. Search around ':', cell ')+cell(p)),p.been?null:(()=>{const l=p.tasks.flatMap(t=>openAt(s,p,t));return el('span','do',l[0].text+(l.length>1?' (and '+(l.length-1)+' more here)':''))})(),...(p.been?[]:p.tasks.flatMap(t=>lockAt(s,p,t)).slice(0,3).map(x=>el('span','lk',svg('key',14,'var(--key)'),x)))));
   const home=()=>button('leg',()=>go(s.out,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',s.out.cells<.5?'Fly out right there, from '+s.out.name:(s.over?'Walk ':'Then ')+far(s.out.cells)+' '+s.out.way+', fly out from '+s.out.name),el('span','','Cell '+cell(s.out)+'. Call the helicopter about 100 m before you get there and wait in cover'+(s.out.state==='open'||s.out.state==='mate'?(whoHas(s.out)?'. '+whoHas(s.out):''):'. Not checked on your map yet'))));
   const first=[
     s.leave?button('leg',()=>go(s.leave,1.8),chip('heli','var(--you)','i'),el('div','',el('b','',(s.leave.cells<.5?'Fly out from ':'Walk '+far(s.leave.cells)+' '+s.leave.way+', fly out from ')+s.leave.name),el('span','','Last trip done, get your loot home. Call the helicopter about 100 m before you get there and wait in cover'))):null,
-    s.walk||landed?null:button('leg',()=>go(s.lz,1.8),fly,el('div','',el('b','','Fly to '+s.lz.name),el('span','',(S.position?far(gap(S.position,s.lz))+' '+wayTo(S.position,s.lz)+' of you, ':'')+byPlace(s.lz)+', cell '+cell(s.lz)+(s.lz.state==='open'||s.lz.state==='mate'?(whoHas(s.lz)?'. '+whoHas(s.lz):''):'. Not checked on your map yet')))),
+    s.walk||landed||s.over?null:button('leg',()=>go(s.lz,1.8),fly,el('div','',el('b','','Fly to '+s.lz.name),el('span','',(S.position?far(gap(S.position,s.lz))+' '+wayTo(S.position,s.lz)+' of you, ':'')+byPlace(s.lz)+', cell '+cell(s.lz)+(s.lz.state==='open'||s.lz.state==='mate'?(whoHas(s.lz)?'. '+whoHas(s.lz):''):'. Not checked on your map yet')))),
     b?.take?button('leg',()=>go(b,2),chip('cop',OWN[b.owner][1],'i'),el('div','',el('b','','Take outpost '+b.name+' first, '+far(b.cells?gap(b,s.walk?S.position:s.lz):0)+' '+b.way),el('span','','Then you come back here if you die'+(b.instead?', not '+far(b.instead.cells)+' away at '+b.instead.name:'')+'. '+post))):null].filter(Boolean);
   const brief=!opened.steps&&goto.length+first.length>4,shown=brief?goto.slice(0,Math.max(1,3-first.length)):goto;
   const legs=el('div','legs',...first,...shown.map(stop),brief?null:home(),...(brief?[]:gone.map(stop)));
@@ -864,8 +865,12 @@ function glide(t){clamp(t);cancelAnimationFrame(anim);if(!v||matchMedia('(prefer
   const a={...v},t0=performance.now(),W=cv.clientWidth/2,H=cv.clientHeight/2;
   const ca=[(W-a.x)/a.z,(H-a.y)/a.z],cb=[(W-t.x)/t.z,(H-t.y)/t.z];
   const step=n=>{const k=Math.min(1,(n-t0)/280),e=1-(1-k)**3,z=a.z*(t.z/a.z)**e,x=ca[0]+(cb[0]-ca[0])*e,y=ca[1]+(cb[1]-ca[1])*e;v={z,x:W-x*z,y:H-y*z};draw();if(k<1)anim=requestAnimationFrame(step);else{v=t;draw()}};anim=requestAnimationFrame(step)}
-function fitTo(points,most=3){const q=points.map(world),xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),W=cv.clientWidth,H=cv.clientHeight,x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-  const z=Math.max(minZoom(),Math.min(most,(W-150)/Math.max(x1-x0,60),(H-210)/Math.max(y1-y0,60)));return{z,x:W/2-z*(x0+x1)/2,y:Math.max(H/2+20-z*(y0+y1)/2,112-z*y0)}}
+// the helicopter bar lies over the map: how far down it reaches, and whether it covers a point
+const barEnd=()=>{const b=$('flight');if(b.hidden)return 0;return b.getBoundingClientRect().bottom-cv.getBoundingClientRect().top};
+const behindBar=p=>{const b=$('flight');if(b.hidden)return false;const r=b.getBoundingClientRect(),c=cv.getBoundingClientRect();return p[1]<r.bottom-c.top+8&&p[0]>r.left-c.left-8&&p[0]<r.right-c.left+8};
+let barWas=0;function clearBar(){const h=barEnd();if(Math.abs(h-barWas)<4)return;barWas=h;if(!moved&&v&&!finding&&['trip','mine'].includes(mode))glide(target())}
+function fitTo(points,most=3){const T=Math.max(112,barEnd()+66);const q=points.map(world),xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),W=cv.clientWidth,H=cv.clientHeight,x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const z=Math.max(minZoom(),Math.min(most,(W-150)/Math.max(x1-x0,60),(H-T-98)/Math.max(y1-y0,60)));return{z,x:W/2-z*(x0+x1)/2,y:Math.max(H/2+20-z*(y0+y1)/2,T-z*y0)}}
 let followZ=load('followZ',5),me=null,shown=null,trail=[],began=false;
 function target(){const s=picked();if(mode==='follow'&&S.position&&S.guess?.flying?.x!=null)return flightView();if(mode==='follow'&&S.position){const w=world(S.position),z=rich!=null?Math.max(followZ,8):followZ;return{z,x:cv.clientWidth/2-w[0]*z,y:cv.clientHeight/2-w[1]*z}}if(mode==='mine'){const q=Object.values(S.tasks).filter(t=>t.status==='active').flatMap(t=>spotsOf(t).length?spotsOf(t):t.about?[t.about]:[]);if(q.length)return fitTo([...q,...(s?s.route:[]),...(S.position?[S.position]:[])])}
   return mode==='trip'&&s?fitTo([...s.route,s.lz,s.out,...(s.leave&&S.position?[s.leave,S.position]:[]),...(S.position&&gap(S.position,s.lz)<12?[S.position]:[])]):fitTo([...L.lz,...L.top_loot,...S.plan.stops.map(q=>({x:q.x,y:q.y}))])}
@@ -1021,7 +1026,19 @@ function draw(){
     shadow(1);disc(p[0],p[1],6.5,'#1d1300');shadow(0);disc(p[0],p[1],5,'#ffab2e');hits.push({k:'b'+x+'_'+y+name,x:p[0],y:p[1],r:9,tip:[name,'Can hold '+h.item],act:()=>openTask(id)})}
   if(now&&!finding&&['trip','tasks'].includes(tab)&&asking(now)){const q=S.nearby[0],p=at(q),c=q.kind==='mate'?'#35d9f0':'#ffab2e';if(inside(p)){cx.beginPath();cx.arc(p[0],p[1],15,0,7);cx.setLineDash([4,4]);cx.lineWidth=2.5;cx.strokeStyle=c;cx.stroke();cx.setLineDash([]);disc(p[0],p[1],5,c);labels.push({t:'Add '+S.tasks[q.task].name+'?',x:p[0],y:p[1],rx:19,ry:17,c,f:'700 14px Bahnschrift',pr:-2})}}
   if(sel){const p=at(sel);cx.beginPath();cx.arc(p[0],p[1],sel.cells?Math.max(26,px*sel.cells):26,0,7);cx.lineWidth=2;cx.strokeStyle='#ffffffd0';if(sel.cells)cx.setLineDash([6,5]);cx.stroke();cx.setLineDash([])}
-  const team=(mates||S.team).mates;for(const m of team){if(!m.placed)continue;const s=mateAt[m.id]||m,p=at(s),off=m.quiet>20||m.lost;if(!inside(p,40))continue;cx.globalAlpha=off?.45:1;
+  // your base camp, as the game draws it
+  if(S.base&&!finding){const b={x:S.base[0],y:S.base[1]},p=at(b);if(inside(p)){shadow(1);box(p[0]-23,p[1]-13,46,26,5);cx.fillStyle='#0c0e0b';cx.fill();shadow(0);box(p[0]-21,p[1]-11,42,22,4);cx.fillStyle='#2f7be8';cx.fill();
+    cx.font='700 14px Bahnschrift';cx.fillStyle='#fff';cx.textAlign='center';cx.textBaseline='middle';cx.fillText('BASE',p[0],p[1]+1);cx.textAlign='left';cx.textBaseline='alphabetic';
+    block(p[0],p[1],14);labels.push({t:'Base Camp',x:p[0],y:p[1],rx:28,ry:20,c:'#9cc4ff',f:'600 14px Bahnschrift',pr:0});hits.push({k:'base',x:p[0],y:p[1],r:20,tip:['Your Base Camp','Cell '+cell(b)],act:null})}}
+  const team=(mates||S.team).mates;
+  // you or a teammate outside the picture: an arrow at the edge, press it to go there
+  {const out=[],top=Math.max(mode==='all'?92:44,barEnd()+34),mid=[W/2,H/2],add=(p,who,c)=>{const q=at(p);if(inside(q,-6)&&!behindBar(q))return;const dx=q[0]-mid[0],dy=q[1]-mid[1],k=Math.min(dx?(W/2-44)/Math.abs(dx):9e9,dy<0?(mid[1]-top)/-dy:dy>0?(H/2-84)/dy:9e9);
+      let x=mid[0]+dx*k,y=mid[1]+dy*k;if(x>W-90&&y>H-180)y=H-180;const same=out.find(o=>Math.hypot(o.x-x,o.y-y)<46);if(same)same.who.push(who);else out.push({x,y,a:Math.atan2(dy,dx),who:[who],c,p})};
+    if(S.position)add(S.position,'You','#1fc65c');for(const m of team)if(m.placed)add(mateAt[m.id]||m,mateName(m,team),'#12a9c4');
+    for(const o of out){cx.save();cx.translate(o.x,o.y);cx.rotate(o.a);cx.beginPath();cx.moveTo(24,0);cx.lineTo(10,-9);cx.lineTo(10,9);cx.closePath();cx.fillStyle='#fff';shadow(1);cx.fill();shadow(0);cx.restore();
+      shadow(1);disc(o.x,o.y,12,'#fff');shadow(0);disc(o.x,o.y,9,o.c);block(o.x,o.y,15);const t=o.who.join(' and ');labels.push({t,x:o.x,y:o.y,rx:28,ry:26,c:o.who[0]==='You'?'#8dffb4':'#9af0fb',f:'700 14px Bahnschrift',pr:-4});
+      hits.push({k:'edge'+o.who[0],x:o.x,y:o.y,r:22,tip:[t,'Outside this picture. Press to go there'],act:()=>go(o.p,2.4)})}}
+  for(const m of team){if(!m.placed)continue;const s=mateAt[m.id]||m,p=at(s),off=m.quiet>20||m.lost;if(!inside(p,40))continue;cx.globalAlpha=off?.45:1;
     if(m.off>25){cx.beginPath();cx.arc(p[0],p[1],Math.max(20,m.off/97.5*px),0,7);cx.fillStyle='#35d9f012';cx.fill();cx.setLineDash([4,5]);cx.lineWidth=1.5;cx.strokeStyle='#35d9f090';cx.stroke();cx.setLineDash([])}
     if(m.heading!=null){cx.save();cx.translate(p[0],p[1]);cx.rotate((s.h??m.heading)*Math.PI/180);cx.beginPath();cx.moveTo(0,-25);cx.lineTo(8,-11);cx.lineTo(-8,-11);cx.closePath();cx.fillStyle='#9af0fb';shadow(1);cx.fill();shadow(0);cx.restore()}
     disc(p[0],p[1],19,'#35d9f030');shadow(1);disc(p[0],p[1],10,'#fff');shadow(0);disc(p[0],p[1],7.5,'#12a9c4');cx.globalAlpha=1;block(p[0],p[1],12);
@@ -1108,7 +1125,7 @@ addEventListener('keydown',e=>{if(showing&&!/INPUT|TEXTAREA/.test(e.target.tagNa
 new ResizeObserver(()=>draw()).observe(cv);
 
 // ---------------------------------------------------------------- keep in step with the game
-function render(){head();if(flightKey!==undefined)flight();const k=JSON.stringify([longer,!!S.order,routeOff,went&&[went.to,went.no],S.steps,S.away,S.tasks_read,S.map_read&&Math.floor((S.now-S.map_read)/60),S.left,S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
+function render(){head();if(flightKey!==undefined){flight();clearBar()}const k=JSON.stringify([S.base,longer,!!S.order,routeOff,went&&[went.to,went.no],S.steps,S.away,S.tasks_read,S.map_read&&Math.floor((S.now-S.map_read)/60),S.left,S.team.on,S.team.up,S.team.mates.map(m=>[m.id,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.losses,S.plan,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;side();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
 let busy=false;
 let howtoAt;async function poll(){if(busy)return;busy=true;try{if(!L){L=await(await fetch('/layers')).json();S=await(await fetch('/state')).json();controls()}else{S=await(await fetch('/state')).json();if(S.howto!==howtoAt){howtoAt=S.howto;L=await(await fetch('/layers')).json();drawn=''}}howtoAt=S.howto;S.fix=S.position;noteFlight();scanning();place();render();news()}
   catch(e){const n=$('note');n.textContent=e instanceof TypeError&&/fetch/i.test(e.message)?'The helper has stopped. Start it again from its desktop shortcut.':'Something went wrong in this window: '+e.message;n.className='bad'}finally{busy=false}}

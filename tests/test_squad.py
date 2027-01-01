@@ -98,7 +98,10 @@ def test_one_unlocked_landing_zone_is_enough_for_the_team(tmp_path, monkeypatch)
     trip = lambda: (h.view(), h.view())[1]["plan"]["stops"][0]
     assert trip()["lz"]["name"] == far
     have[near] = 1
-    t = trip()                                      # also on the trip you are already on
+    t = trip()                                      # the trip you are already on stays as it is, this is only offered
+    assert t["lz"]["name"] == far and t["shorter"]["lz"] == near
+    h.change({"kind": "held", "do": "best"})
+    t = trip()
     assert (t["lz"]["name"], t["lz"]["state"], t["out"]["name"]) == (near, "mate", near)
     h.change({"kind": "held", "do": "lz", "name": far})
     assert trip()["lz"]["name"] == far              # your own choice stays

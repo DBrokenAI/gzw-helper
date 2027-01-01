@@ -83,10 +83,9 @@ def ways(points, exits):
     return way
 
 
-def steady(start, order, old, exits=(), fixed=False, foot=False):
-    """Your stops in the order you had them, new ones slipped in where they cost least,
-    unless that has become clearly longer than the best order. fixed: you chose the order yourself.
-    foot: you are walking it, so a detour past the nearest stop counts sooner."""
+def steady(start, order, old, exits=(), fixed=False):
+    """Your stops in the order you had them, new ones slipped in where they cost least. It never swaps
+    them for a shorter order: that is only offered. fixed: you chose the order yourself."""
     def length(o):
         return dist(start, o[0]) + sum(dist(a, b) for a, b in zip(o, o[1:])) + min((dist(o[-1], z) for z in exits), default=0)
     if not old:
@@ -95,8 +94,27 @@ def steady(start, order, old, exits=(), fixed=False, foot=False):
     kept = sorted((p for p in order if rank[id(p)] is not None), key=lambda p: rank[id(p)])
     for p in (p for p in order if rank[id(p)] is None):
         kept = min((kept[:i] + [p] + kept[i:] for i in range(len(kept) + 1)), key=length)
-    kept = kept if fixed else in_order(kept)
-    return kept if fixed or length(kept) <= (1.1 * length(order) + .3 if foot else 1.25 * length(order) + 3) else order
+    return kept if fixed else in_order(kept)
+
+
+def lasting(old, order, past):
+    """The order to remember: every stop where it was, the visited ones too, so one that turns out
+    not to be finished comes back in its own place."""
+    at = lambda p: (p["x"], p["y"])
+    seq, rest = [at(p) for p in order], [at(p) for p in past]
+    now, free = {}, [k for k in seq + rest]
+    for k in map(tuple, old):           # a pin for two quests moves a little when one of them is finished
+        near = min((f for f in free if hypot(f[0] - k[0], f[1] - k[1]) < .8), key=lambda f: hypot(f[0] - k[0], f[1] - k[1]), default=None)
+        if near:
+            now[k] = near
+            free.remove(near)
+    full, before = list(now.values()), None
+    for k in seq:
+        if k not in full:
+            full.insert(full.index(before) + 1 if before else 0, k)
+        before = k
+    ahead = iter(seq)
+    return [list(next(ahead) if k in seq else k) for k in full] + [list(k) for k in rest if k not in full]
 
 
 def early(order):
@@ -349,11 +367,13 @@ class Planner:
                 best["then"].append(dict(s, cells=round(dist(here, s), 1), way=way(here, s)))
                 here = s
             self._route(best, pos, been, outposts, now, keep)
-            if not best["over"]:
-                best["held"] = True
-                for s in held:
-                    done |= cover(s)
-                trips.append(best)
+            best["held"], best["region"] = True, keep.get("region") or best["region"]
+            self._finished(best, keep, tasks)
+            for s in held:
+                done |= cover(s)
+            trips.append(best)
+        elif keep and (best := self._ended(keep, tasks, pos, details, outposts, fights)):
+            trips.append(best)
 
         # Every quest you accepted gets a trip, however many that takes; the rest stop at eight.
         while stops and (len(trips) < 8 or any(set(s["tasks"]) - {c if isinstance(c, str) else c[0] for c in done} for s in stops)):
@@ -384,7 +404,7 @@ class Planner:
             done |= cover(best)
             self._route(best, pos, been, outposts, now, only=not both)
             trips.append(best)
-        trips.sort(key=lambda t: t["over"])          # every stop visited: the next trip moves up
+        trips.sort(key=lambda t: t["over"] and not t.get("held"))       # yours stays yours, also when all of it is done
         # Still standing where the last trip ended: every flight starts with walking to a landing zone.
         done = [t for t in trips if t["over"] and pos and min(dist(pos, p) for p in t["route"]) <= 10]
         for t in trips:
@@ -393,8 +413,35 @@ class Planner:
 
     def hold(self, trip):
         """What to remember of a trip, so new quests don't turn it into another one."""
-        return {"stops": [{"x": s["x"], "y": s["y"], "goals": s["goals"]} for s in [trip, *trip["then"]]],
-                "order": [[p["x"], p["y"]] for p in trip["route"]], "lz": trip["lz"]["name"]}
+        gone = trip.get("gone")         # of finished quests: should one turn out to be open after all, it is still here
+        return {"stops": [{"x": s["x"], "y": s["y"], "goals": s["goals"]} for s in [trip, *trip["then"], *([gone] if gone else [])]],
+                "order": trip.get("order") or [[p["x"], p["y"]] for p in trip["route"]], "lz": trip["lz"]["name"], "exit": trip["out"]["name"],
+                "region": trip["region"], "over": trip["over"], "route": [{k: p[k] for k in ("x", "y", "rough", "tasks")} for p in trip["route"]]}
+
+    @staticmethod
+    def _over(keep, tasks):
+        """Stops of the kept trip whose quests are all finished, failed or gone from your list."""
+        skipped = lambda p: any(dist(p, s) < .8 for s in keep.get("skip", ()))
+        kept = [dict(p, tasks=[t for t in p["tasks"] if t not in keep.get("no", ())]) for p in keep.get("route", ())]          # one you took off yourself is off
+        return [dict(p, been=True) for p in kept if p["tasks"] and not skipped(p) and not any(tasks.get(t) in ("active", "available") for t in p["tasks"])]
+
+    def _finished(self, trip, keep, tasks):
+        """A finished quest stays on your route as done: only you take stops off it."""
+        over = [p for p in self._over(keep, tasks) if not any(dist(p, q) < .8 for q in trip["route"])]
+        trip["route"] += over
+        trip["order"] = lasting(keep["order"], [p for p in trip["route"] if not p["been"]], [p for p in trip["route"] if p["been"]])
+        gone = [g for s in keep["stops"] for g in s["goals"] if any(g["task"] in p["tasks"] and dist(g, p) < .8 for p in over)]
+        if gone:
+            trip["gone"] = {"x": gone[0]["x"], "y": gone[0]["y"], "goals": gone}
+
+    def _ended(self, keep, tasks, pos, details, outposts, fights):
+        """Every quest of the kept trip is finished: it stays, with only the way out left, until you pick another."""
+        route, names = self._over(keep, tasks), {z["name"] for z in self.lz}
+        if not route or len(route) < len([p for p in keep["route"] if not any(dist(p, s) < .8 for s in keep.get("skip", ()))]) or not {keep["lz"], keep["exit"]} <= names:
+            return None
+        r = {"region": keep["region"], "stops": route, "lz": keep["lz"], "out": keep.get("out") or keep["exit"], "back": None}
+        trip = self.shared(r, {t: "active" for p in route for t in p["tasks"]}, pos, details, outposts, {f"{p['x']:.2f},{p['y']:.2f}" for p in route}, fights)
+        return trip | {"shared": False, "held": True, "order": keep["order"], "goals": [g for s in keep["stops"] for g in s["goals"]]}
 
     def usable(self):
         """Landing zones you can fly to: yours, and those a teammate has."""
@@ -469,7 +516,9 @@ class Planner:
         groups, used = [[] for _ in keep["stops"]], []
         for group, old in zip(groups, keep["stops"]):
             for g in (g for g in old["goals"] if not skipped(g)):
-                same = next((h for h in have.get(g["task"], ()) if dist(g, h) < .1 and h["text"] == g["text"]), None)
+                same = min((h for h in have.get(g["task"], ()) if dist(g, h) < .1 and h["text"] == g["text"]), key=lambda h: dist(g, h), default=None)
+                if same and any(same is u for u in used):
+                    continue
                 # Search spots are picked near you, so they change as you walk: keep the ones you set out for.
                 if same or g["kind"] == "hunt" and any(h["kind"] == "hunt" for h in have.get(g["task"], ())):
                     group.append(same or g)
@@ -479,7 +528,8 @@ class Planner:
         for g in everything:
             if not any(g is u for u in used) and beside(g) and not skipped(g) and g["kind"] != "hunt":
                 min(zip(groups, keep["stops"]), key=lambda c: dist(c[1], g))[0].append(g)
-        return [s for s in map(stop, filter(None, groups)) if s["tasks"] or not active]
+        own = any(g["task"] not in waiting for s in keep["stops"] for g in s["goals"])       # never turns into one of quests you did not accept
+        return [s for s in map(stop, filter(None, groups)) if s["tasks"] or not active and not own]
 
     def team(self, mine, theirs, *rest):
         """The one trip that helps you and your teammates most, or None. Both lists
@@ -530,6 +580,8 @@ class Planner:
             if g["task"] not in p["tasks"]:
                 p["tasks"].append(g["task"])
         usable = self.usable()
+        # A teammate whose line drops for a moment still has their landing zones: your route keeps its own.
+        yours = (self.lz if keep.get("mates") else usable) if keep else []
         for p in points:
             p["been"] = f"{p['x']:.2f},{p['y']:.2f}" in been
         past, points = [p for p in points if p["been"]], [p for p in points if not p["been"]]
@@ -562,18 +614,14 @@ class Planner:
             best += dist(pos, first) if first else 0
         if keep:
             best_lz = lz
-            old = next((z for z in usable if z["name"] == keep["lz"]), lz)
-            begin = first or next((p for x, y in keep["order"] for p in points if hypot(p["x"] - x, p["y"] - y) < .8), order[0])
-            # A teammate has one much closer: that is worth changing for, unless you picked yours yourself.
-            close = min((z for z in usable if z["state"] == "mate"), key=lambda z: dist(z, begin), default=None)
-            lz = close if close and not keep.get("lz_mine") and dist(close, begin) + 3 < dist(old, begin) else old
-            order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits, keep.get("mine"), trip["walk"])
+            lz = next((z for z in yours if z["name"] == keep["lz"]), lz)
+            order = steady(first or (pos if trip["walk"] else lz), order, keep["order"], exits, keep.get("mine"))
             # Your route never changes by itself. Is there a clearly shorter one, you are asked.
             here = pos if trip["walk"] else lz
             kept = (dist(here, first) + walked(first, order)) if first else walked(here, order)
             if not trip["over"] and not (keep.get("mine") or keep.get("lz_mine") or keep.get("out")) and kept - best > max(4, .1 * kept):
                 trip["shorter"] = {"save": round(kept - best, 1), "now": round(kept, 1), "lz": None if trip["walk"] else best_lz["name"]}
-        if trip["walk"] and not first and not (keep and keep.get("mine")) and dist(pos, order[0]) > BESIDE:
+        if trip["walk"] and not first and not (keep and keep["order"]) and dist(pos, order[0]) > BESIDE:
             for p in sorted((p for p in order if dist(pos, p) <= BESIDE), key=lambda p: dist(pos, p)):
                 rest = [q for q in order if q is not p]
                 if not early([p, *rest]):
@@ -592,7 +640,7 @@ class Planner:
             here = p
         # Flying out again is part of the trip: the loot only counts once it is home.
         last = pos if trip["over"] and pos else order[-1]
-        leave = next((z for z in usable if keep and z["name"] == keep.get("out")), None) or min(exits, key=lambda z: dist(last, z))
+        leave = next((z for z in usable if keep and z["name"] == keep.get("out")), None) or next((z for z in yours if z["name"] == keep.get("exit") and all(dist(z, o) > 2.5 for o in foes)), None) or min(exits, key=lambda z: dist(last, z))
         trip["out"] = dict(leave, cells=round(dist(last, leave), 1), way=way(last, leave))
         trip["route"], trip["lz"] = order + ([] if trip["over"] else past), dict(lz, cells=order[0]["cells"], way=order[0]["way"])
         if trip["unlock"] and dist(order[0], trip["unlock"]) + 1 >= order[0]["cells"]:
