@@ -551,6 +551,11 @@ class Watcher(threading.Thread):
                 if len(near) == 1:
                     self.track.mark(*near[0], metres, now, way, sure, 10)
 
+    def near_by(self, now):
+        """Is someone of your squad probably less than 100 m away? Then two digits at the start of a covered distance are all there are."""
+        me = self.track.live()
+        return bool(me) and any(hypot(m["x"] - me["x"], m["y"] - me["y"]) * 97.5 < 90 for m in self.mates(now) if not m["lost"])
+
     def company(self, now, heading, seen, rest=None):
         """The friends above your compass. A teammate there puts both of you right; anyone else goes on your map."""
         t, me = self.track, self.track.live()
@@ -625,7 +630,7 @@ class Watcher(threading.Thread):
                     self.stop_flag.wait(1)
             if strip and marks.squares(strip[1]):
                 try:
-                    seen = marks.friends(self.reader(), strip[1])
+                    seen = marks.friends(self.reader(), strip[1], self.near_by(strip[0]))
                     self.company(strip[0], strip[2], seen, marks.rest(seen, strip[1], strip[2], hud.STEP))
                 except Exception as e:
                     self.fault(e)

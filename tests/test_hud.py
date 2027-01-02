@@ -103,3 +103,16 @@ def test_compass_in_the_users_own_game(ocr):
     c = hud.Compass(ocr)
     got = c.read(cv2.imread(str(FIX / "field1.png")))       # with the quick bar shown, so lower down
     assert abs(got[0] - 295) < 2 and 160 < c.row < 170
+
+
+def test_a_dark_picture_is_read_with_more_contrast_and_a_light_one_as_it_is():
+    rng = np.random.default_rng(3)
+    base = cv2.GaussianBlur(rng.integers(0, 255, (400, 700), np.uint8), (0, 0), 3)
+    base = cv2.normalize(base, None, 20, 230, cv2.NORM_MINMAX)
+    a, b = base[20:380, 30:670], base[20:380, 30:670]
+    dark = lambda x: np.uint8(x * .05 + 1)
+    light = hud.motion(a, b, .25)
+    assert light == hud._motion(a, b, .25) and light[1] == 0
+    m = hud.motion(dark(a), dark(b), .25)
+    assert m and m[1] < 6 and (hud._motion(dark(a), dark(b), .25) or m[3] is None)
+    assert hud.motion(np.zeros((360, 640), np.uint8), np.zeros((360, 640), np.uint8), .25) is None

@@ -208,3 +208,41 @@ def test_two_markers_half_over_each_other_are_two_and_a_lone_one_at_the_end_has_
     assert len([q for q in marks.squares(img) if abs(q[1] - 289.5) < 100]) == 2
     heading, left, right, ways = marks.rest([], img, 90.0, hud.STEP)
     assert (heading, left, right, len(ways)) == (90.0, 0, 1, 2) and all(abs(w - 90) < 4 for w, _ in ways)
+
+
+COVERED = Path(__file__).parents[1] / "data" / "fixtures"
+
+
+@pytest.mark.skipif(not (COVERED / "covered0.png").exists(), reason="pictures of the game stay on this PC")
+@pytest.mark.parametrize("name, pin, mates", [("covered0", 132, [-76, 157]), ("covered12", 11, [-199, 34]), ("covered13", 70, [-139, 94])])
+def test_a_teammate_right_beside_your_marker_hides_neither(ocr, name, pin, mates):
+    """Running to a marker together: its 25 m lay over the teammate's 5 m, and the helper read neither."""
+    img = cv2.imread(str(COVERED / f"{name}.png"))
+    assert marks.read(ocr, img) == [("pin", pin, 25)]
+    assert marks.friends(ocr, img) == [("green", x, 5) for x in mates]
+
+
+@pytest.mark.skipif(not (COVERED / "covered0.png").exists(), reason="pictures of the game stay on this PC")
+@pytest.mark.parametrize("dx", [-33, -27, 24, 30, 42])
+def test_two_numbers_side_by_side_are_never_one(ocr, dx):
+    img = cv2.imread(str(COVERED / "covered0.png"))
+    out = np.zeros_like(img)
+    out[20:, 300 + dx - 30:300 + dx + 30] = img[20:, 64 - 30:64 + 30]              # the 677 m marker
+    part = img[20:, 421 - 20:421 + 21]
+    out[20:, 300 - 20:300 + 21] = part                                            # and the 25 m one in front of it
+    assert marks.read(ocr, out) == [("pin", pytest.approx(10.5, abs=1.5), 25)]
+
+
+READ = {"behind042": (343, [13]), "behind045": (346, []), "behind046": (346, []), "behind050": (344, [8, 16]), "behind053": (344, []), "behind056": (344, []),
+        "behind059": (344, [20, 17]), "behind060": (344, [20, 17]), "behind061": (344, [24, 21]), "behind062": (344, [25])}
+
+
+@pytest.mark.skipif(not (COVERED / "behind042.png").exists(), reason="pictures of the game stay on this PC")
+@pytest.mark.parametrize("name", READ)
+def test_what_still_shows_behind_a_marker_is_read_and_nothing_is_made_up(ocr, name):
+    """From a real raid: "16" and "344 m" became 6344 m, and seven of ten teammates had no distance."""
+    img = cv2.imread(str(COVERED / f"{name}.png"))
+    metres, mates = READ[name]
+    assert [m for _, _, m in marks.read(ocr, img)] == [metres]
+    assert [m for _, x, m in marks.friends(ocr, img) if x is not None] == mates
+    assert all(m >= 100 or len(mates) for _, x, m in marks.friends(ocr, img, close=False) if x is not None)

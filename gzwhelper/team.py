@@ -15,6 +15,7 @@ import time
 import uuid
 from math import cos, hypot, radians, sin
 
+from .contacts import Contacts
 from . import share
 from .friends import who as match_marks
 from .joint import Squad
@@ -25,6 +26,7 @@ RELAYS = [("broker.emqx.io", 8084), ("test.mosquitto.org", 8081)]
 TICK = .2                       # seconds between two looks at where you are
 # The colors to choose from for your dot and your stops. Not red, yellow or amber: those are enemies, landing zones and the next step.
 COLORS = ("green", "blue", "purple", "pink", "teal", "orange", "lime")
+CLOSED, SILENT = 120, 600        # seconds until someone who closed the helper, or went silent, is not playing with you any more
 GONE = 90                       # seconds without a word before a teammate leaves the map
 ASKED = 180                     # seconds a question to the team stays open
 
@@ -80,8 +82,10 @@ class Team:
         self.again = None               # changes when you send the same route once more
         self.secret, self.me, self.path, self.v = None, "", [], (0, 0)
         self.sent = {}
+        self.byes, self.up_since = {}, None       # who said goodbye: {teammate: (when, left for good)}, and since when you can hear them
         self.asks, self.votes, self.verdict = [], {}, None       # what you asked to add to the route you share, what you said to theirs, how your last one ended
         self.settle = lambda: None
+        self.calls, self.called_out = lambda: [], {}            # contact calls: yours to tell, and theirs
         self.squad, self.news, self.adopt, self.out, self.last_look, self.told_news = Squad(), lambda: [], lambda z, C, now: None, [], [], 0
         self.offers = {}                # {teammate: a route they sent that you have not answered}. Yours never changes by itself.
         old = state.d.get("team")
@@ -105,10 +109,11 @@ class Team:
     def _shut(self):
         if self.secret:
             self.stop.set()
-            self.tell({"bye": 1})
+            self.tell({"bye": 2})                  # left the team. 1 is only a closed helper, which may be back in a moment
             links, self.links = self.links, []
             threading.Thread(target=lambda: (time.sleep(.5), [x.close() for x in links]), daemon=True).start()
         self.secret, self.mates, self.route, self.offers = None, {}, None, {}
+        self.called_out, self.byes, self.up_since = {}, {}, None
         self.squad.clear()
         self.out, self.last_look = [], []
 
@@ -327,7 +332,7 @@ class Team:
             new = [o[0] for o in self.out if o[1]][:6]
             for o in self.out:
                 o[1] -= o[0] in new
-            raw = json.dumps(({"o": g and g["odo"], "j": new} if not g or "odo" in g else {}) | {"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | ({"b": self._ballot()} if extra is None or extra.pop("b", None) else {}) | ({"w": self.name()} if extra is None else extra), separators=(",", ":")).encode()
+            raw = json.dumps(({"o": g and g["odo"], "j": new} if not g or "odo" in g else {}) | {"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | ({"l": l} if (l := self.calls()) else {}) | ({"b": self._ballot()} if extra is None or extra.pop("b", None) else {}) | ({"w": self.name()} if extra is None else extra), separators=(",", ":")).encode()
             nonce = secrets.token_bytes(12)
             raw, links = nonce + self.box.encrypt(nonce, raw, self.topic.encode()), list(self.links)
         for x in links:
@@ -542,6 +547,7 @@ class Team:
                     return
                 if d.get("bye"):
                     self.mates[who] = {"n": n, "at": 0, "p": None}
+                    self.byes[who] = (time.time(), d["bye"] == 2)
                     return
                 p = d["p"]
                 if p is not None:
@@ -588,6 +594,7 @@ class Team:
                 elif old and "z" in old:
                     self.mates[who]["f"] = old.get("f")
                     self.mates[who]["z"] = old["z"]
+                calls = Contacts.check(d.get("l") or [], time.time())
                 self.mates[who]["b"] = self._check_ballot(d["b"], self.guide) if d.get("b") is not None else (old or {}).get("b")
                 s = d.get("s")
                 hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
@@ -605,6 +612,8 @@ class Team:
                 return
         if hint:
             self.told(*hint)
+        self.called_out[who] = calls
+        self.byes.pop(who, None)
         if d.get("b") is not None:
             self.settle()
         link = self.state.d.get("link")
@@ -643,6 +652,22 @@ class Team:
                     for t, s in (m.get("q") or {}).items():
                         out[t] = "active" if "active" in (s, out.get(t)) else s
         return out
+
+    def ears(self):
+        """Keeps since when you can hear the others, without a break."""
+        with self.lock:
+            self.up_since = (self.up_since or time.time()) if any(x.up for x in self.links) else None
+
+    def left(self, who, at):
+        """Is a teammate who was last here at that time really gone? At once when they left the team, soon after they closed the
+        helper (it may only be a restart or an update), and later when they just went silent (a line that drops). The time in
+        which you could not hear anybody yourself does not count."""
+        now = time.time()
+        with self.lock:
+            if not self.up_since or not self.secret:
+                return False
+            bye = self.byes.get(who)
+        return bool(bye and (bye[1] or now - bye[0] > CLOSED)) or now - max(at, self.up_since) > SILENT
 
     def each(self):
         """The open quests of each teammate who is here: [{quest: status}]."""

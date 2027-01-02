@@ -13,14 +13,14 @@ from math import hypot
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import bring, progress, build_data, capture, codes, learn, live, match, questmap, share, wiki
+from . import bring, progress, build_data, capture, codes, contacts, learn, live, match, questmap, share, wiki
 from .corrections import correct
 from .readers import is_outpost
 from .team import Team
 from .loot import Advice
 from .match import ItemMatcher, TaskMatcher
 from .paths import CODE, FROZEN, HOME as ROOT
-from .planner import Planner, shortest
+from .planner import Planner, shortest, way
 from .pvp import REPORTED
 from .places import sure
 from .quests import Details
@@ -35,7 +35,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.28"
+VERSION = "1.29"
 
 
 class Helper:
@@ -78,6 +78,8 @@ class Helper:
         self.watcher.squad, self.team.told, self.team.moved = self.team.marks, self.told, self.moved
         self.watcher.noted = self.noted
         self.team.settle, self.won = self.settle, []
+        self.contacts = contacts.Contacts()
+        self.team.calls = lambda: self.contacts.telling(time.time())
         self.team.news, self.team.adopt, self.watcher.looks = self.walked, self.watcher.track.adopt, self.team.looks
         self.watcher.mates, self.watcher.sighted = self.team.places, self.team.sighted
 
@@ -133,6 +135,17 @@ class Helper:
         """The moving dot, for this page and for your team."""
         return self.watcher.track.live() if self.placed() else None
 
+    def contact(self):
+        """You were shot at and look where it came from. Pressed again right after: about how far."""
+        if not (one := self.contacts.call(self.here(), time.time())):
+            raise ValueError
+        self.team.tell({"r": None})
+        return one
+
+    def contact_view(self):
+        now = time.time()
+        return self.contacts.view(self.team.called_out if self.team.secret else {}, self.here(), now) | {"key": self.state.d.get("call_key"), "keys": list(contacts.KEYS), "taken": contacts.Key.taken}
+
     def open_zones(self):
         with self.state.lock:
             return sorted(z["name"] for z in self.guide["lz"] if z["name"] in self.state.d["places"]["lz"])
@@ -175,13 +188,15 @@ class Helper:
             theirs = st.d.get("shared")
         offers = list(self.team.offers.items())         # routes you were sent and have not answered
         going = self.team.trips()                       # the trips your teammates are on
+        wants, _ = self.wanted()
+        orphans = self.orphans(tasks, wants)
+        theirs, going = self.without(theirs, orphans), {w: r for w, r in ((w, self.without(r, orphans)) for w, r in going.items()) if r}
         extra = {t for r in (theirs, *(o["route"] for _, o in offers), *going.values()) if r for p in r["stops"] for t in p["tasks"]}
         used = set(tasks) & set(g["tasks"])
-        wants, _ = self.wanted()
         mates = {t for t, s in wants.items() if s == "active" and t in g["tasks"] and tasks.get(t) != "active"}
         ask = self.asking()
         # a teammate who is away for a moment has not finished anything: their quest stays on your trip
-        guests = {t: k for t, k in ask["add"].items() if tasks.get(t) != "active" and (t in mates or not wants if k == "mate" else tasks.get(t) == "available")}
+        guests = {t: k for t, k in ask["add"].items() if tasks.get(t) != "active" and (t in mates or not wants and t not in orphans if k == "mate" else tasks.get(t) == "available")}
         mates |= set(guests) - set(tasks)
         live = [t for t in (used | extra | mates) - set(self.planner.loots) if t in extra | mates or tasks[t] in ("active", "available", "seen")]
         self.details.want(live)
@@ -193,11 +208,14 @@ class Helper:
         now = [f for f in fights if time.time() - f["last"] < 600]
         post = self.posting(outposts, pos)
         key = json.dumps([st.d.get("regear"), tasks, bool((g1 := self.watcher.track.live()) and g1.get("flying")), pos and [round(pos["x"]), round(pos["y"])], have, sorted(details), goals, built, len(now), outposts,
-                          [z["state"] for z in self.planner.lz], sorted(been), theirs, bool(st.d.get("started")), [o["id"] for _, o in offers], going, sorted(wants.items()), self.team.each(), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
+                          [z["state"] for z in self.planner.lz], sorted(been), theirs, bool(st.d.get("started")), [o["id"] for _, o in offers], going, sorted(wants.items()), sorted(orphans), self.team.each(), ask, [n for n, o in outposts.items() if (o["until"] or 0) > time.time()]], sort_keys=True)
         if st.d.get("started") and not theirs and not self.held():            # home again, or not touched for hours: that trip is over
             st.d["started"] = None
         if key != self.plan_key:            # planning only when something changed keeps the processor free
-            self.plan_key, self.plan = key, self.planner.plan(tasks | {t: "active" for t in guests}, pos, have, details, goals, built, now, outposts, been, time.time(), keep=self.held(), guests=guests)
+            held = self.held()
+            if held and held.get("route"):          # off your trip, not greyed out as if they were done
+                held["route"] = (self.without(held, orphans, "route") or {"route": []})["route"]
+            self.plan_key, self.plan = key, self.planner.plan(tasks | {t: "active" for t in guests}, pos, have, details, goals, built, now, outposts, been, time.time(), keep=held, guests=guests)
             self.hold(self.plan["stops"])
             for u in (u for s in self.plan["stops"] for u in [s, *s["then"]]):          # whose is whose
                 for t in [t for t in u["tasks"] if t in guests]:
@@ -215,6 +233,15 @@ class Helper:
                 same["routes"].insert(0, one)
             same["routes"] = self.planner.suggest(same["routes"], same["fresh"])
             both = next((t for t in same["routes"] if t["kind"] in ("join", "both", "mixed")), None) or wants and self.planner.team(mine, wants, *rest)
+            if orphans and self.both and (kept := self.without(self.both, orphans, "route")) != self.both:
+                self.both = kept                # the rest stays in the order it has
+                here = None
+                for p in (p for p in (kept or {}).get("route", ()) if not p["been"]):
+                    if here:
+                        p["cells"], p["way"] = round(hypot(p["x"] - here["x"], p["y"] - here["y"]), 1), way(here, p)
+                    here = p
+                for k in ("tasks", "pick_up", "theirs") if kept else ():
+                    kept[k] = [t for t in kept.get(k) or [] if t not in orphans]
             both = self.steady(both, mine, wants, been)
             if both:
                 self.plan["stops"].insert(0, both)
@@ -243,7 +270,7 @@ class Helper:
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "papers": [dict(o) for o in st.d.get("papers", [])], "friends": w.friends.view(time.time()), "regear": {"on": post and post["name"], "there": bool(post and st.d["regear"].get("there")), "posts": self.planner.posts(pos, outposts, time.time())[:6] if pos else []}, "health": w.health(), "read_at": w.read_at(), "body": w.body(), "started": bool(st.d.get("started")), "doubt": dict(st.d["doubt"]), "scroll": st.scrolled(), "unread": len(w._roll), "list_full": st.d.get("list_full"),
+            "contacts": self.contact_view(), "papers": [dict(o) for o in st.d.get("papers", [])], "friends": w.friends.view(time.time()), "regear": {"on": post and post["name"], "there": bool(post and st.d["regear"].get("there")), "posts": self.planner.posts(pos, outposts, time.time())[:6] if pos else []}, "health": w.health(), "read_at": w.read_at(), "body": w.body(), "started": bool(st.d.get("started")), "doubt": dict(st.d["doubt"]), "scroll": st.scrolled(), "unread": len(w._roll), "list_full": st.d.get("list_full"),
             "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), **self.who(), "going": going, "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
             "position": pos, "guess": pos and w.track.guess(), "away": w.away, "base": st.d["places"].get("base"), "order": self.order(), "steps": {t: {k: dict(v) for k, v in s.items()} for t, s in list(st.d["steps"].items())}, "left": st.d.get("left"), "tasks_read": st.d.get("tasks_read"), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
             "tasks": {t: dict(self.task(t, "loot" if t in self.planner.loots else tasks.get(t) or ("theirs" if t in extra | mates | set(wants) else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
@@ -576,6 +603,7 @@ class Helper:
     def wanted(self):
         """(the quests of your teammates, those of teammates who are not heard right now). After a start here, or when a
         line drops, theirs are unknown for a while. Their stops on your trip then stay as they were, in their own place."""
+        self.team.ears()
         now, here = time.time(), self.team.lists()
         with self.state.lock:
             last = self.state.d.setdefault("heard", {})
@@ -583,10 +611,48 @@ class Helper:
             last.update({i: {"at": now, "q": q, "d": did.get(i, last.get(i, {}).get("d") or []), "c": ink.get(i), "n": names.get(i) or last.get(i, {}).get("n")} for i, q in here.items()})
             for i in [i for i, m in last.items() if not self.team.secret and i not in here or now - m["at"] > 4 * 3600]:
                 del last[i]
+            out_of = self.state.d.setdefault("gone", {})
+            for i in [i for i, m in out_of.items() if i in here or not self.team.secret or now - m["at"] > 4 * 3600]:       # back again: so are their quests
+                del out_of[i]
+            for i in [i for i, m in last.items() if i not in here and self.team.left(i, m["at"])]:
+                self._parted(i)
             away = {i: m["q"] for i, m in last.items() if i not in here}
         out = self.team.wants()
         silent = {t for q in away.values() for t, s in q.items() if s == "active" and out.get(t) != "active"}
         return {t: s for q in away.values() for t, s in q.items()} | out | {t: "active" for t in silent}, silent
+
+    def _parted(self, i):
+        """A teammate is not playing with you any more: their quests go, and so does what they still wanted from you."""
+        m = self.state.d["heard"].pop(i)
+        self.state.d["gone"][i] = {"at": time.time(), "q": m["q"]}
+        with self.team.lock:
+            self.team.offers = {w: o for w, o in self.team.offers.items() if w != i}
+        self.news = {"at": time.time(), "who": i, "name": m.get("n"), "what": [{"do": "left"}]}
+        self.plan_key = None
+
+    def part(self, i):
+        """You say that a teammate who is not heard any more has left."""
+        with self.state.lock:
+            if i not in self.state.d.get("heard", {}) or i in self.team.lists():
+                raise ValueError
+            self._parted(i)
+        self.state.save()
+
+    def orphans(self, tasks, wants):
+        """Quests only someone who left had: nobody here is on them."""
+        with self.state.lock:
+            theirs = {t for m in self.state.d.get("gone", {}).values() for t in m["q"]}
+        return {t for t in theirs if t not in wants and tasks.get(t) not in ("active", "available")} - set(self.planner.loots)
+
+    def without(self, r, orphans, where="stops"):
+        """A route without the stops that were only for someone who left. The order stays, and so do stops that are done.
+        The stored route is not touched: when they come back, their stops are back too."""
+        if not r or not orphans:
+            return r
+        done = self.state.d.get("been", {})
+        stops = [p if f"{p['x']:.2f},{p['y']:.2f}" in done else dict(p, tasks=[t for t in p["tasks"] if t not in orphans]) for p in r[where]]
+        stops = [p for p in stops if p["tasks"]]
+        return dict(r, **{where: stops}) if stops else None
 
     def who(self):
         """Whose quests are whose, for your page: also of a teammate whose line dropped, or who closed the helper, as they
@@ -990,7 +1056,7 @@ def handler(helper, port=PORT):
             if self.path.split("?")[0] == "/live/now.jpg" and (live.HOME / "now.jpg").is_file():
                 return self.send((live.HOME / "now.jpg").read_bytes(), "image/jpeg")
             if self.path == "/me":
-                return self.send(json.dumps({"me": helper.here(), "order": helper.order(), "look": helper.looking(), "team": helper.team.view(), "friends": helper.watcher.friends.view(time.time())}).encode(), "application/json")
+                return self.send(json.dumps({"me": helper.here(), "order": helper.order(), "look": helper.looking(), "team": helper.team.view(), "friends": helper.watcher.friends.view(time.time()), "contacts": helper.contact_view()}).encode(), "application/json")
             if self.path == "/layers":
                 return self.send(json.dumps(helper.layers()).encode(), "application/json")
             m = re.fullmatch(r"/(close|wide)/(\d{1,3}(?:\.\d{1,2})?)_(\d{1,3}(?:\.\d{1,2})?)(?:_(\d(?:\.\d{1,2})?))?", self.path)
@@ -1014,7 +1080,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/body", "/done", "/trip", "/regear", "/still", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer", "/key", "/paper", "/vote"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/body", "/done", "/trip", "/regear", "/still", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer", "/key", "/paper", "/vote", "/contact"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 12000)))
@@ -1050,6 +1116,18 @@ def handler(helper, port=PORT):
                     return webview.windows[0].destroy()
                 if self.path == "/change":
                     return self.send(json.dumps({"asked": helper.change(d) == "asked"}).encode(), "application/json")
+                if self.path == "/contact":
+                    if "key" in d:
+                        if d["key"] is not None and d["key"] not in contacts.KEYS:
+                            raise ValueError
+                        helper.state.d["call_key"] = d["key"]
+                        helper.state.save()
+                    elif "clear" in d:
+                        helper.contacts.clear(d["clear"] and str(d["clear"]))
+                        helper.team.tell({"r": None})
+                    else:
+                        helper.contact()
+                    return self.send(b"{}", "application/json")
                 if self.path == "/vote":
                     helper.team.vote(str(d["id"]), None if d["yes"] is None else d["yes"] is True)
                     helper.settle()
@@ -1101,6 +1179,8 @@ def handler(helper, port=PORT):
                     team, do = helper.team, d["do"]
                     if do == "leave":
                         team.leave()
+                    elif do == "gone":
+                        helper.part(d["id"])
                     elif do == "color":
                         team.paint(d["color"])
                     elif do == "name":
@@ -1205,6 +1285,10 @@ def busy(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def helper_contact(helper):
+    return lambda: helper.contact()             # asked each time: the helper behind it may have started over
+
+
 def open_up(args):
     """The helper itself: its page, its watcher and the pictures still missing."""
     helper = Handle(args.state, not args.no_watch)
@@ -1215,6 +1299,7 @@ def open_up(args):
     threading.Thread(target=Upgrade(VERSION).opened, daemon=True).start()
     if not args.no_watch:
         helper.watcher.start()
+        contacts.Key(lambda: helper.state.d.get("call_key") if helper.here() else None, helper_contact(helper)).start()
         helper.now.updates = Updates(helper, VERSION)
         helper.updates.start()
     threading.Thread(target=HOWTO.run, args=(helper,), daemon=True).start()

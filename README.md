@@ -28,6 +28,8 @@ To run from source instead: install Python 3.12, then `setup.cmd`. That copy upd
 - **Both your routes in one:** each helper tells the others which trip its player is on. Join both routes puts them together in a short order (`planner.join`), to take and to send. Green stops are yours, blue ones your teammate's, half and half is both. Both need 1.17 for that
 - **Both quest lists:** the Quests box switches between both of you and only yours, and suggested routes are ranked by what each of you has and still needs (`planner.suggest`). Both need 1.18 for that
 - **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
+- **When a teammate leaves:** pressing Leave team takes their quests, and the stops only they needed, off everyone's map at once. Closing the helper does so after 2 minutes, a silent line after 10, because both may come back. Under Team you can press They left. The order of your route stays
+- **Shot at?** (under Area) pick a key, turn to where the shots come from and press it: your team sees a fading wedge on the map, and where two of you cross is the likely area. Only your own key press, the helper never looks for enemies
 - **Friendlies on your compass:** the distance the game prints above them puts you and a teammate right, and others of your faction show roughly on the map
 - **Your whole squad in one sum:** when one of you opens the map, or sees another on the compass, everyone is put right, also someone without a position yet. Needs the same version for everyone in the team
 - **Unload / Regear:** goes by the nearest outpost first, then on with your quests

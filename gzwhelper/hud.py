@@ -98,7 +98,22 @@ def _turn(p, q):
     return float(np.median(miss))
 
 
+DARK, SURE = 30, .5                           # only pictures darker than this, and how much of it must agree
+
+
 def motion(a, b, dt, mask=MASK):
+    """See _motion. In the dark (bunkers, thick bushes) the plain pictures often say nothing: then once more with the
+    contrast brought out. On pictures darkened on purpose 8 in 10 of those were right, so they have to agree well, and
+    they say nothing about your pace."""
+    m = _motion(a, b, dt, mask)
+    if m or dt <= 0 or np.median(a) > DARK:
+        return m
+    even = cv2.createCLAHE(6.0, (8, 5))
+    m = _motion(even.apply(a), even.apply(b), dt, mask)
+    return (*m[:3], None) if m and m[2] >= SURE else None
+
+
+def _motion(a, b, dt, mask=MASK):
     """How you moved between two small pictures, with turning taken out:
     (degrees to the right of where you look, scene speed in pixels a second,
     how much of the scene agrees, steps' speed over the ground if you were
