@@ -144,3 +144,79 @@ def test_out_on_a_trip_it_never_sends_you_back_to_its_first_landing_zone():
     # at base camp, or with an outpost to take first, the trip starts as planned
     assert not p.fly(trip(*map(dict, left)), {"x": base[0], "y": base[1]}, base=base)["walk"]
     assert not p.fly(trip(*map(dict, left), back={"take": True, "x": 130, "y": 150}), me, base=base)["walk"]
+
+
+def test_steps_are_measured_every_other_picture_and_the_dot_goes_the_same_way(tmp_path, monkeypatch):
+    """Comparing pictures is most of the work while you walk. Half as often has to lead to the same place."""
+    import numpy as np
+    from math import hypot
+    from gzwhelper import app, hud
+    moves = np.random.default_rng(3)
+    ends, looks = [], []
+    for stride in (0, .09):
+        w = app.Helper(state_path=tmp_path / f"{stride}.json").watcher
+        w.practice.switch(False)
+        monkeypatch.setattr("gzwhelper.watcher.STRIDE", stride)
+        n = [0]
+        clock = [0.]
+
+        def motion(a, b, dt):
+            n[0] += 1
+            way = 0 if clock[0] % 20 < 14 else 45              # forward, then a while on the diagonal
+            return way + moves.normal(0, 9), 60 + moves.normal(0, 8), .8, 4.
+
+        monkeypatch.setattr(hud, "motion", motion)
+        w.fast.read = lambda f: (clock[0] * 3) % 360
+        w.track.fix(150, 150, 0)
+        frame = np.zeros((1440, 2560, 3), np.uint8)
+        way = []
+        for i in range(900):                                     # a minute, fifteen pictures a second
+            clock[0] = i / 15
+            w.walk(frame, clock[0])
+            if i % 75 == 74:
+                g = w.track.live()
+                way.append((g["x"], g["y"]))
+        ends.append(way)
+        looks.append(n[0])
+    assert looks[1] < .56 * looks[0]
+    assert hypot(ends[0][-1][0] - 150, ends[0][-1][1] - 150) > .2
+    assert max(hypot(a[0] - b[0], a[1] - b[1]) for a, b in zip(*ends)) * 97.5 < 6      # metres
+
+
+def test_dots_moving_on_an_open_map_do_not_start_a_full_reading(tmp_path):
+    import numpy as np
+    from gzwhelper import app
+    from gzwhelper.watcher import MAP_AGAIN, Watcher
+    w = app.Helper(state_path=tmp_path / "s.json").watcher
+    a = np.random.default_rng(5).integers(0, 200, (108, 192, 3)).astype(np.int16)
+    dots = a.copy()
+    dots[40:48, 60:84] += 50                                    # a few players walking
+    moved = np.roll(a, 9, axis=1)
+    assert w.only_dots(a, dots) and not w.only_dots(a, moved)
+    n, now = [], [1000.]
+    w.read = lambda tab, frame, at: n.append(at)
+    w._scale, w.ocr = {"ax": 1}, object()
+    for f in ("fights", "pinned", "steps_on_map", "map_lists", "squad", "strolled", "company_on_map", "opened"):
+        setattr(w, f, lambda *a, **k: None)
+    import gzwhelper.watcher as W
+    shown = [a]
+    w.glance = lambda tab, frame: (tab, shown[0])
+    old = W.screens.active_tab, W.mapread.greens, W.mapread.places
+    W.screens.active_tab, W.mapread.greens, W.mapread.places = lambda f: "map", lambda f: (None, 0, []), lambda p, s: []
+    try:
+        def look(seconds):
+            for _ in range(int(seconds / .8)):
+                now[0] += .8
+                w.look(np.zeros((1440, 2560, 3), np.uint8), now[0])
+        look(4)
+        assert len(n) == 1
+        shown[0] = dots
+        look(5)
+        assert len(n) == 1                                       # only the dots moved
+        look(MAP_AGAIN)
+        assert len(n) == 2                                       # once more after a while, all the same
+        shown[0] = moved
+        look(4)
+        assert len(n) == 3                                       # you moved the map: at once
+    finally:
+        W.screens.active_tab, W.mapread.greens, W.mapread.places = old

@@ -26,7 +26,7 @@ def test_best_reward_first_and_zones_you_can_use():
     for r in l:
         assert {r["lz"]["name"], r["out"]["name"]} <= {"Tango 1", "Hotel 2", "Golf 3", "Juliett 2", "Lima 1"}
         assert 1 <= len(r["route"]) <= lootrun.MOST and not r["theirs"] and not r["over"]
-        assert r["loot_run"]["worth"] == sum(plan.loots[p["tasks"][0]]["loot"]["worth"] for p in r["route"])
+        assert r["loot_run"]["worth"] == sum(lootrun.worth(plan.loots[p["tasks"][0]]["loot"]["free"]) for p in r["route"])
 
 
 def test_stakes_say_why():

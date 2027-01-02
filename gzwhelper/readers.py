@@ -243,9 +243,9 @@ def _owner(frame, x, y):
 
 def is_outpost(name, taken):
     """False for the names of other things on the map, also when cut off or misread:
-    "CHAR" is Charlie 2, "GROUNI" is Ground Zero, "BAXCAMP" your base camp."""
+    "CHAR" is Charlie 2, "GROUNI" is Ground Zero, "BAXCAMP" your base camp, "SHARED TASKS" a heading."""
     n = _plain(name)
-    return len(n) >= 4 and not n.startswith("pickup") and all(fuzz.ratio(n, k[:len(n)]) < 70 and fuzz.ratio(n, k) < 70 for k in [_plain(t) for t in taken if t] + ["basecamp"])
+    return len(n) >= 4 and not n.startswith("pickup") and not re.search("task|quest|squad|legend", n) and all(fuzz.ratio(n, k[:len(n)]) < 70 and fuzz.ratio(n, k) < 70 for k in [_plain(t) for t in taken if t] + ["basecamp"])
 
 
 def read_outposts(frame, rows, scale, taken):
@@ -326,6 +326,29 @@ def read_faction(rows):
 def locker_open(frame):
     """The locker shows with no filter only when its first side button is lit."""
     return float(frame[165:195, 1668:1676].mean()) > 55
+
+
+BAGS = (150, 1400, 870, 2540)        # your bags, pockets and the windows of what you opened, without the moving character
+
+
+def key_names(rows, names):
+    """The keys whose full name stands there, as in the box that shows when you point at one. names: {item id: name}.
+    The short labels on the tiles are never guessed: dozens of keys would fit them."""
+    texts, out = [], set()
+    for r in rows:
+        texts.append(r["t"])
+        low = [q for q in rows if abs(q["x"] - r["x"]) < 14 and 0 < q["y"] - r["y"] < 1.9 * (r["y2"] - r["y"])]
+        texts += [r["t"] + " " + q["t"] for q in low]                       # a long name takes two lines
+    plain = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+    known = {plain(n): i for i, n in names.items()}
+    for t in texts:
+        p = plain(t)
+        if "key" not in p or len(p) < 6:
+            continue
+        ranked = sorted(((fuzz.ratio(p, k), i, k) for k, i in known.items()), reverse=True)[:2]
+        if ranked and ranked[0][0] >= 94 and ranked[0][0] - (ranked[1][0] if len(ranked) > 1 else 0) >= 3 and re.findall(r"\d+", p) == re.findall(r"\d+", ranked[0][2]):
+            out.add(ranked[0][1])
+    return out
 
 
 def scroll_spot(frame):

@@ -26,6 +26,9 @@ To run from source instead: install Python 3.12, then `setup.cmd`. That copy upd
 - **Both your routes in one:** each helper tells the others which trip its player is on. Join both routes puts them together in a short order (`planner.join`), to take and to send. Green stops are yours, blue ones your teammate's, half and half is both. Both need 1.17 for that
 - **Both quest lists:** the Quests box switches between both of you and only yours, and suggested routes are ranked by what each of you has and still needs (`planner.suggest`). Both need 1.18 for that
 - **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
+- **Friendlies on your compass:** the distance the game prints above them puts you and a teammate right, and others of your faction show roughly on the map
+- **Unload / Regear:** goes by the nearest outpost first, then on with your quests
+- **Loot runs by key:** with the keys you have, without any, or mixed
 - **Your squad on the in-game map:** the green squares are never taken for you, and with a teammate in your squad they give their exact place, on your screen and on theirs
 - **One landing zone is enough:** teammates' unlocked landing zones count for your trips too, and it says who orders the helicopter
 - **Your route, your way:** every trip is listed at the top of the main screen and drawn on the map. Change route moves, skips or adds stops and picks the landing zones; clicking a stop, quest or landing zone on the map does the same. Your order stays until you change it, and Undo takes a change back
@@ -61,7 +64,7 @@ Once a minute the helper asks GitHub for the number of the newest version and, o
 - Following you: `hud.py` reads the compass and which way the scene moves (`motion`: turning is taken out, so running sideways or diagonally counts right), `track.py` turns that into an estimated position with a walking and a running speed, and each look at your map corrects it and your pace
 - Exact position: right-click a stop on the in-game map. `marks.py` reads the distance the game writes above your pin, or above the landing zone of your ordered helicopter, and `Tracker.mark` pulls the dot, your pace and your direction to where they agree
 - When something cannot be read, the page says so (`Watcher.health`), and the bottom of Quests lists when each thing was last read
-- Live dot: a second thread reads the compass and steps about ten times a second (`FastCompass` matches `data/compass.npy`, a picture of the whole compass ring built from the game; if a patch changes the compass it falls back to slow text reading), the page asks `/me` just as often and glides between answers
+- Live dot: a second thread reads the compass and steps many times a second, and compares the scene about eight times (`FastCompass` matches `data/compass.npy`, a picture of the whole compass ring built from the game; if a patch changes the compass it falls back to slow text reading), the page asks `/me` just as often and glides between answers
 - Your trip stays: accepting quests adds stops right beside your route but never swaps or reorders it (`planner.hold`); a clearly better trip is offered with a Switch button
 - Shortest walk: landing zone, stop order and way out are weighed together, with the steps of each quest in order (`planner.ways`, up to 10 stops). On a trip you are already on, a clearly shorter way is only offered
 - Quest list: when the game's own count for a region is fully read, quests no longer in it are dropped (`state.see_groups`)

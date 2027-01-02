@@ -13,7 +13,7 @@ class State:
         self._scroll, self.names = None, {}          # the same of the whole list, and the quests' names
         self._map = {}                  # what the last looks at your map said of each quest
         self.path, self.lock, self._written = Path(path), threading.RLock(), None
-        self.d = {"tasks": {}, "locker": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "doubt": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
+        self.d = {"tasks": {}, "locker": {}, "keys": {}, "position": None, "faction": None, "fixes": {}, "fights": [], "goals": {}, "stations": {}, "counts": {}, "outposts": {}, "maybe": {}, "doubt": {}, "places": {"lz": {}, "region": {}, "absent": {}}}
         if self.path.exists():
             try:
                 self.d.update(json.loads(self.path.read_text("utf8")))
@@ -231,7 +231,16 @@ class State:
             for k, (n, at) in self.d["counts"].items():
                 if at >= seen:
                     have[k] = n
+            for k, v in self.d["keys"].items():         # keys sit in holders and bags the locker never shows
+                if v["have"]:
+                    have[k] = max(have.get(k, 0), 1)
+                elif v["at"] >= seen:                   # you said it is gone, and the locker was not read since
+                    have.pop(k, None)
         return have
+
+    def own_key(self, item, have=True, by="you", now=None):
+        with self.lock:
+            self.d["keys"][item] = {"have": bool(have), "at": now or time.time(), "by": by}
 
     def locker_seen(self):
         return max((v["at"] for v in self.d["locker"].values()), default=None)

@@ -1,5 +1,6 @@
 """Changing the route yourself: order, skipping, adding, landing zones and undo."""
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -93,6 +94,69 @@ def test_add_a_quest_from_far_away(h):
     h.state.see_tasks({free: "available"})
     h.change({"kind": "held", "do": "add", "task": free})
     assert any(free in p["tasks"] for p in trip(h)["route"])
+
+
+def test_add_a_quest_halfway_on_a_shared_route(h):
+    """What you did stays done, and the new stop goes in between what is still ahead of you."""
+    t = start(h)
+    h.state.d["shared"] = share.unpack(share.pack(t), h.guide)
+    first = trip(h, "shared")["route"][0]
+    h.state.d["ticks"] = [{"x": first["x"], "y": first["y"], "tasks": first["tasks"], "steps": [], "at": time.time()}]
+    h.plan_key = None
+    before = trip(h, "shared")["route"]
+    assert [p["been"] for p in before].count(True) == 1
+    far = max((k for k, v in G["tasks"].items() if v["spots"] and k not in h.ids), key=lambda k: min(abs(s["x"] - t["x"]) + abs(s["y"] - t["y"]) for s in G["tasks"][k]["spots"]))
+    h.state.see_tasks({far: "active"})
+    h.change({"kind": "shared", "do": "add", "task": far})
+    after = trip(h, "shared")["route"]
+    assert [xy(p) for p in after if p["been"]] == [xy(first)]                   # still done
+    new = [p for p in after if far in p["tasks"]]
+    assert new and not any(p["been"] for p in new)
+    assert [xy(p) for p in after if far not in p["tasks"]] == [xy(p) for p in before]       # the rest keeps its order
+    h.undo()
+    assert [xy(p) for p in trip(h, "shared")["route"]] == [xy(p) for p in before]
+
+
+@pytest.mark.parametrize("mine", ["done", "failed", "off", "active"])
+@pytest.mark.parametrize("kind", ["held", "shared"])
+def test_add_what_only_your_teammate_still_needs(h, mine, kind):
+    t = start(h)
+    theirs = next(k for k, v in G["tasks"].items() if v["spots"] and k not in h.ids)
+    spot = G["tasks"][theirs]["spots"][0]
+    if kind == "shared":
+        h.state.d["shared"] = share.unpack(share.pack(t), h.guide)
+        h.plan_key = None
+        trip(h, kind)
+    h.state.d["tasks"][theirs] = {"status": mine, "at": time.time()}
+    h.wanted = lambda: ({theirs: "active"}, set())
+    for g in G["tasks"][theirs]["spots"]:                       # you did every step of it yourself
+        h.progress.mark({"task": theirs, **g}, "you", time.time())
+    h.change({"kind": kind, "do": "add", "task": theirs})
+    trip(h, kind)
+    on = [p for p in trip(h, kind)["route"] if theirs in p["tasks"]]
+    assert on and not any(p["been"] for p in on)
+    h.team.finished = lambda: {f"{theirs}@{p['x']:.2f},{p['y']:.2f}" for p in on}      # now they did it too
+    h.plan_key = None
+    trip(h, kind) if any(s.get(kind) for s in h.view()["plan"]["stops"]) else None
+    assert all(p["been"] for p in trip(h, kind)["route"] if theirs in p["tasks"])
+
+
+def test_more_to_do_where_you_have_been(h):
+    """A new quest at a stop you finished opens that stop again, as one still ahead."""
+    t = start(h)
+    h.state.d["shared"] = share.unpack(share.pack(t), h.guide)
+    first = trip(h, "shared")["route"][0]
+    h.state.d["ticks"] = [{"x": first["x"], "y": first["y"], "tasks": first["tasks"], "steps": [], "at": time.time()}]
+    h.plan_key = None
+    trip(h, "shared")
+    new = next(k for k, v in G["tasks"].items() if v["spots"] and k not in h.ids)
+    h.state.see_tasks({new: "active"})
+    h.planner.places = lambda *a, **k: [{"x": first["x"], "y": first["y"], "kind": "goal", "task": new, "text": "More here"}]
+    h.change({"kind": "shared", "do": "add", "task": new})
+    here = [s for s in h.state.d["shared"]["stops"] if xy(s) == xy(first)]
+    assert len(here) == 1 and new in here[0]["tasks"] and set(first["tasks"]) <= set(here[0]["tasks"])
+    trip(h, "shared")                                                           # the next look, a second and a half later
+    assert not next(p for p in trip(h, "shared")["route"] if new in p["tasks"])["been"]
 
 
 def test_a_teammates_route_can_be_changed_too(h):

@@ -640,6 +640,25 @@ class Planner:
             s["theirs"], s["both"] = [t for t in ids if t not in mine], [t for t in ids if t in mine and t in theirs]
         return dict(best[1], team=True)
 
+    def posts(self, here, outposts, now=0):
+        """Outposts to unload and restock at, the best first: [{name, x, y, owner, take, cells, way}]. One you hold is ready
+        to use; another has to be taken first, which is worth a bit of extra walking to avoid."""
+        out = [dict(o, name=n, take=o["owner"] != "yours", cells=round(dist(here, o), 1), way=way(here, o)) for n, o in outposts.items()
+               if o["owner"] == "yours" or (o.get("until") or 0) <= now]          # just captured by others: nobody can take it yet
+        return sorted(out, key=lambda o: o["cells"] + {"yours": 0, "neutral": 3}.get(o["owner"], 6))
+
+    def regear(self, trip, post, pos, there=False):
+        """Your trip goes by an outpost first. The stops and their order stay as they are."""
+        nxt = next((p for p in trip["route"] if not p["been"]), None)
+        here = pos or trip["lz"]
+        trip["walk"], trip["leave"] = bool(pos), None
+        trip.pop("shorter", None)
+        trip["back"] = back = dict(post, take=True, regear=True, hold=post["owner"] == "yours", there=there, instead=None, cells=round(dist(here, post), 1), way=way(here, post))
+        if pos and not there and (hop := self._hop(pos, back, self.usable(), True)):
+            back["hop"] = hop
+        if nxt:
+            nxt["cells"], nxt["way"] = round(dist(post, nxt), 1), way(post, nxt)
+
     def _hop(self, a, b, zones, sticky=False):
         """A helicopter from the landing zone closest to a to the one closest to b, if that saves a long walk.
         sticky: a is you. The flight you are walking to stays, however the distances change on the way."""
@@ -925,9 +944,10 @@ class Planner:
         return trip | {"region": r["region"], "then": [], "score": 0, "shared": True, "own": bool(r.get("own")), "over": not left, "walk": walk, "leave": None, "unlock": None, "back": back,
                        "route": left + past, "lz": dict(lz, cells=first["cells"], way=first["way"]), "out": dict(out, cells=round(dist(last, out), 1), way=way(last, out))}
 
-    def loot_runs(self, pos=None, outposts={}, fights=()):
-        """The best loot runs from the landing zones you can use, as trips to look at and take."""
-        return [dict(self.shared(r, {}, pos, {}, outposts, (), fights), shared=False, loot_run=r["run"]) for r in lootrun.runs(self.loots, self.usable(), pos, outposts, fights)]
+    def loot_runs(self, pos=None, outposts={}, fights=(), have={}):
+        """The best loot runs from the landing zones you can use, as trips to look at and take: with your keys, without any, and mixed."""
+        mine = {k for k, v in self.g["key_guide"].items() if have.get(v["item"], 0) > 0}
+        return [dict(self.shared(r, {}, pos, {}, outposts, (), fights), shared=False, loot_run=r["run"]) for w in (lootrun.WAYS if mine else ("none",)) for r in lootrun.runs(self.loots, self.usable(), pos, outposts, fights, have=mine, way=w)]
 
     def _back(self, points, outposts, now, starts, detour):
         """Where you come back to if you die on this trip. An outpost you hold is a

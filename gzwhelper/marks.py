@@ -76,6 +76,53 @@ def read(ocr, img):
     return found
 
 
+# A friend: a square with a cross in it, blue for your faction and green for your squad.
+PAINT = {"blue": ((95, 130, 140), (115, 255, 255)), "green": ((52, 130, 120), (75, 255, 255))}
+SHELF = 35                          # the middle of those squares, above the lower edge of the strip
+
+
+def squares(img):
+    """[(kind, x, y)] of the friends above your compass."""
+    part, out = img[max(img.shape[0] - SHELF - 14, 0):img.shape[0] - SHELF + 18], []
+    hsv, top = cv2.cvtColor(part, cv2.COLOR_BGR2HSV), img.shape[0] - SHELF - 14
+    for kind, (lo, hi) in PAINT.items():
+        n, _, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(cv2.inRange(hsv, lo, hi), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)), connectivity=8)
+        for x, y, w, h, area in st[1:]:
+            if 15 <= w <= 22 and 15 <= h <= 22 and abs(w - h) <= 4 and area > .6 * w * h and crossed(part[y:y + h, x:x + w]):
+                out.append((kind, float(x + (w - 1) / 2), float(y + max(top, 0))))
+    return out
+
+
+def crossed(box):
+    """The two dark lines from corner to corner, which leaves, lamps and icons do not have."""
+    g = cv2.resize(box, (17, 17), interpolation=cv2.INTER_AREA).max(axis=2).astype(float)
+    i = np.array([3, 4, 5, 6, 10, 11, 12, 13])
+    lines = np.r_[g[i, i], g[i, 16 - i]].mean()
+    between = np.r_[g[8, [3, 4, 12, 13]], g[[3, 4, 12, 13], 8]].mean()
+    return between > 1.12 * lines
+
+
+def friends(ocr, img):
+    """[(kind, pixels right of the middle, metres)], both None for someone outside your view: they wait at the end of the scale."""
+    found, all_ = [], squares(img)
+    for kind, x, y in all_:
+        off = x - img.shape[1] / 2 + .5
+        if abs(off) > 243:
+            found.append((kind, None, None))
+            continue
+        room = min([50] + [abs(x - o) * .55 for _, o, _ in all_ if o != x])            # a number of their own each
+        for side in (27, 50):               # first without what may stand beside it, then wide enough for thousands
+            text = img[max(int(y) - 33, 0):int(y) - 3, int(max(x - min(side, room), 0)):int(x + min(side, room)) + 1]
+            if room < 16 or text.shape[0] < 16 or side > 27 >= room:
+                break
+            got = ocr.lines([cv2.resize(text, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)])
+            said = SAID.fullmatch(got.txts[0].strip().strip(".,'-"))
+            if said and got.scores[0] >= .8 and not (side == 27 and len(re.sub(r"\D", "", said[1])) > 2):
+                found.append((kind, off, int(re.sub(r"\D", "", said[1]))))
+                break
+    return found
+
+
 def bearing(heading, off, step):
     """(which way the marker lies, how sure, both in degrees)"""
     turn = off * step / STRETCH

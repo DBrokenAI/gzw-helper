@@ -224,9 +224,34 @@ class Team:
                 self.sent[spot[0]] = now
                 self.tell({"r": None, "s": spot})
 
+    def places(self, now):
+        """Where each teammate is right now: [{id, x, y, off, lost}], moved on since their last word."""
+        out = []
+        with self.lock:
+            for i, m in self.mates.items():
+                if m["p"] and now - m["at"] < 20:
+                    b, dt = self.best(m, seen=False), min(max(now - m["at"], 0), 2)
+                    out.append({"id": i, "x": b["x"] + b.get("vx", 0) * dt, "y": b["y"] + b.get("vy", 0) * dt, "off": b["off"] + 5 * max(now - m["at"] - 2, 0), "lost": b["lost"]})
+        return out
+
+    def sighted(self, who, x, y, off, now):
+        """You have them in sight, so you know exactly where they are from you: show them there, and move them on from there."""
+        with self.lock:
+            m = self.mates.get(who)
+            if m and m["p"]:
+                b = self.best(m, seen=False)
+                dt = min(max(now - m["at"], 0), 2)
+                m["near"] = {"dx": x - b["x"] - b.get("vx", 0) * dt, "dy": y - b["y"] - b.get("vy", 0) * dt, "off": off, "at": now, "since": b["since"]}
+
     @staticmethod
-    def best(m):
+    def best(m, seen=True):
         """A teammate's place: what your map showed, moved on by how they moved since, until their own map says better."""
+        n = seen and m.get("near")
+        if n and m["p"] and time.time() - n["at"] < 30:
+            b = Team.best(m, False)
+            if abs(b["since"] - n["since"]) < 2:
+                old = time.time() - n["at"]
+                return dict(b, x=round(b["x"] + n["dx"], 4), y=round(b["y"] + n["dy"], 4), off=round(n["off"] + .5 * old), lost=False, sight=round(old, 1))
         p, t = m["p"], m.get("true")
         if not p or not t or p["since"] > max(t["at"], t["since"]) + 2:
             return p or {}
@@ -297,7 +322,7 @@ class Team:
                 if q is not None:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
-                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q"), "true": (old or {}).get("true"),
+                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q"), "true": (old or {}).get("true"), "near": (old or {}).get("near"),
                                    "c": c if isinstance(c := d.get("c"), str) and c in COLORS else None}
                 did = d.get("d")
                 self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d")

@@ -47,6 +47,7 @@ class Tracker:
     def clear(self):
         self.bins, self.blind = {}, 0.0         # seconds moved each way, by how fast the ground went by
         self.leg = None                         # the walk since the last sure place, kept apart to learn from
+        self.met = 0.0                          # last time a teammate in sight put you right
         self.cov, self.odd, self.marked = None, 0, 0.0      # how sure the start is, readings that do not fit, last one that did
         self.spot = None                        # a pin nobody saw on the map: where it must be, in metres; then cov has two more rows
         self.bias = 0.0, 0.0                    # how far off your steps are right now: pace (share) and direction (radians)
@@ -185,6 +186,38 @@ class Tracker:
         self.fixed = float(x), float(y), t0          # the time stays that of your last map check: nothing jumped
         self.nudged = tuple(round(a + float(b) / CELL, 4) for a, b in zip(self.nudged, z[:2] - p))
         return True
+
+    def beside(self, x, y, metres, way, sure, off, now):
+        """A teammate in sight: the compass says how far and which way they are, and their helper says where (x, y, within
+        off metres). Whoever knows better helps the other. Both of you do this all the time with the same knowledge, so it is
+        never counted as new (covariance intersection): together you end up as sure as the better one, not surer.
+        Returns whether the two can be true together."""
+        with self.lock:
+            if not self.fixed or self.flight:
+                return False
+            p, C = self._ahead()
+            n, t = len(C), radians(way)
+            u, side = np.array([np.sin(t), np.cos(t)]), np.array([np.cos(t), -np.sin(t)])
+            R = np.eye(2) * ((off + 4) / 1.3) ** 2 + 4 * np.outer(u, u) + (metres * radians(sure)) ** 2 * np.outer(side, side)
+            miss = np.array([x, y]) * CELL - metres * u - p
+            if miss @ np.linalg.inv(C[:2, :2] + R) @ miss > 14:
+                return False
+            z, best = np.array([*p, *self.bias, *(self.spot if n > 4 else [])]), None
+            for w in (.02, .1, .2, .35, .5, .65, .8, .9):
+                P = C / w
+                K = P[:, :2] @ np.linalg.inv(P[:2, :2] + R / (1 - w))
+                D = P - K @ P[:2, :]
+                if best is None or np.trace(D[:2, :2]) < np.trace(best[1][:2, :2]):
+                    best = z + K @ miss, D
+            if np.trace(best[1][:2, :2]) > .85 * np.trace(C[:2, :2]):       # you know it as well yourself
+                return True
+            z, D = best
+            self._settle(z, D)
+            self.bins, self.extra, self.blind, self.met = {}, 0, 0.0, now
+            a, b = z[:2] / CELL
+            self.fixed = float(a), float(b), self.fixed[2]
+            self.nudged = tuple(round(v + float(m) / CELL, 4) for v, m in zip(self.nudged, z[:2] - p))
+            return True
 
     def sight(self, metres, now, way=None, sure=None):
         """A pin is above the compass, but nobody saw where it was put on the map. The first look says where it must be,
@@ -393,4 +426,4 @@ class Tracker:
         (x, y), C = self._ahead()
         return {"x": round(float(x) / CELL, 4), "y": round(float(y) / CELL, 4),
                 "off": round(self._off(C) + (0 if self.cov is None else 2)), "walked": round(self.walked), "since": self.fixed[2],
-                "heading": None if self.heading is None else round(self.heading, 1), "lost": self.blind > 60, "nudged": self.nudged, "mark": round(time() - self.marked) if self.marked else None}
+                "heading": None if self.heading is None else round(self.heading, 1), "lost": self.blind > 60, "nudged": self.nudged, "mark": round(time() - max(self.marked, self.met)) if self.marked or self.met else None}

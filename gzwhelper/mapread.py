@@ -8,7 +8,7 @@ import re
 import cv2
 import numpy as np
 
-from .marks import point
+from .marks import crossed, point
 
 W, H = 2560, 1440
 BOTTOM = (1378, 1404, 40, 2520)   # y0, y1, x0, x1
@@ -148,6 +148,18 @@ def greens(frame):
             (mates if square else arrows).append((float(cen[i][0] + x0), float(cen[i][1] + y0)))
     # Two arrows: something else looks the same, so don't guess.
     return arrows[0] if len(arrows) == 1 else None, len(arrows), mates
+
+
+def blues(frame):
+    """Players of your own faction on your open map, in pixels: small blue squares with a cross."""
+    y0, y1, x0, x1 = MAP_BOX
+    img = frame[y0:y1, x0:x1]
+    mask = cv2.inRange(cv2.cvtColor(img, cv2.COLOR_BGR2HSV), (98, 190, 130), (112, 255, 255))
+    for a, b, c, d in PANELS:
+        mask[max(0, a - y0):b - y0, max(0, c - x0):d - x0] = 0
+    n, _, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)), connectivity=8)
+    return [(float(x + (w - 1) / 2 + x0), float(y + (h - 1) / 2 + y0)) for x, y, w, h, area in st[1:]
+            if 12 <= w <= 19 and 12 <= h <= 19 and abs(w - h) <= 2 and area > .6 * w * h and crossed(img[y:y + h, x:x + w])]
 
 
 def find_arrow(frame):
