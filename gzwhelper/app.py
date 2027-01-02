@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import hypot
 from pathlib import Path
@@ -34,7 +35,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.23"
+VERSION = "1.24"
 
 
 class Helper:
@@ -45,6 +46,7 @@ class Helper:
         self.planner = Planner(self.guide)
         self.state.names = {t: v["name"] for t, v in self.guide["tasks"].items()}
         self.plan_key = self.plan = None
+        self.news = {"at": 0}           # what a teammate last changed on the route you share
         self.before = []                # routes to go back to with Undo
         self.near = []                  # quests close to your trip it may ask about
         self.begun = time.time()
@@ -73,7 +75,7 @@ class Helper:
         self.watcher.mate_order, self.watcher.steps_of, self.watcher.quest_places = self.mate_order, self.steps_of, self.quest_places
         self._places = (0, None, {})
         self.progress = self.watcher.progress
-        self.watcher.squad, self.team.told = self.team.marks, self.told
+        self.watcher.squad, self.team.told, self.team.moved = self.team.marks, self.told, self.moved
         self.watcher.mates, self.watcher.sighted = self.team.places, self.team.sighted
 
     def steps_of(self, t):
@@ -225,7 +227,7 @@ class Helper:
             "tasks": {t: dict(self.task(t, "loot" if t in self.planner.loots else tasks.get(t) or ("theirs" if t in extra | mates | set(wants) else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
             "items": {i: g["items"][i]["name"] for i in items if i in g["items"]},
             "keys": {k: g["keys"][k] for s in [*plan["stops"], *plan["together"]["routes"], *plan["offers"]] for k in s["keys"]},
-            "lz_team": self.team.unlocked(), "undo": len(self.before), "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
+            "lz_team": self.team.unlocked(), "undo": len(self.before), "news": self.news if time.time() - self.news["at"] < 60 else None, "skipped": {k: [{x: s[x] for x in ("x", "y", "tasks")} for s in (st.d.get(n) or {}).get("skip", [])] for k, n in (("held", "trip"), ("shared", "shared"))}, "nearby": [{k: v for k, v in q.items() if k != "goals"} for q in self.near], "plan": plan, "finds": {"spots": w.finds.spots(), "recent": w.finds.recent(), "count": len(st.d["finds"]), "prices": w.finds.p.updated}, "lz": {z["name"]: z["state"] for z in self.planner.lz},
             "guide": {k: g[k] for k in ("built", "game_version", "checked", "source", "loot_date")}, "howto": HOWTO.d.get("made"),
         }
 
@@ -300,12 +302,95 @@ class Helper:
     def remember(self):
         """So Undo can bring back the route as it is now."""
         d = self.state.d
-        self.before = self.before[-19:] + [json.dumps({k: d.get(k) for k in ("trip", "shared", "asked", "started", "regear")})]
+        self.before = self.before[-19:] + [json.dumps({k: d.get(k) for k in TRIP})]
 
     def undo(self):
         with self.state.lock:
+            now = self.state.d.get("link")
             self.state.d.update(json.loads(self.before.pop()))
+            old = self.state.d.get("link")
+            if old and now and old["id"] == now["id"]:          # taken back is a change too: your teammates get it
+                self.state.d["link"] = now
+                self.changed()
         self.plan_key = None
+        self.state.save()
+        self.team.tell_link()
+
+    # ---- one route for the whole team: once a teammate accepted it, what one of you changes, all of you get
+    @staticmethod
+    def on(p, l):
+        return any(hypot(p["x"] - q["x"], p["y"] - q["y"]) < .05 for q in l)
+
+    def gone(self, r):
+        """The stops of a route that are done for you."""
+        return [p for p in r["stops"] if f"{p['x']:.2f},{p['y']:.2f}" in self.state.d.get("been", {})]
+
+    def changed(self, rid=None):
+        """You changed the route you share (or share it now, as rid). Held under the lock; team.tell_link() sends it."""
+        d = self.state.d
+        k, r = {"id": rid, "n": -1} if rid else d.get("link"), d.get("shared")
+        if k and r:
+            done = self.gone(r)
+            left = [p for p in r["stops"] if not self.on(p, done)] or r["stops"]
+            d["link"] = {"id": k["id"], "n": k["n"] + 1, "by": self.team.me, "code": share.code(r), "offer": share.code(dict(r, stops=left[:40])), "done": [i for i, p in enumerate(r["stops"]) if self.on(p, done)]}
+
+    def moved(self, who, n, by, new, done):
+        """A teammate changed the route you are on together: yours changes along, and you are told what. What you have
+        done stays on it, what only they have done does not come back to you. Undo takes it back, for all of you."""
+        st = self.state
+        with st.lock:
+            d, r = st.d, st.d.get("shared")
+            if not r or not d.get("link"):
+                return
+            old = r["stops"]
+            mine, name = self.gone(r), lambda l: [self.planner.g["tasks"][t]["name"] for t in dict.fromkeys(t for p in l for t in p["tasks"])][:3]
+            stops = [p for i, p in enumerate(new["stops"]) if i not in done or self.on(p, old)]
+            out = [p for p in old if not self.on(p, stops)]
+            stops = [p for p in out if self.on(p, mine)] + stops
+            out = [p for p in out if not self.on(p, mine)]
+            if not stops:
+                return
+            had = lambda p: next((set(q["tasks"]) for q in old if self.on(q, [p])), set())
+            more = [dict(p, tasks=[t for t in p["tasks"] if t not in had(p)]) for p in stops if not set(p["tasks"]) <= had(p)]
+            both = [p for p in stops if self.on(p, old)]
+            what = [{"do": "add", "names": name(more)}] if more else []
+            what += [{"do": "skip", "names": name(out)}] if out else []
+            if any(not self.on(a, [b]) for a, b in zip(both, [p for p in old if self.on(p, stops)])):
+                what.append({"do": "order"})
+            what += [{"do": k, "names": [new[k]]} for k in ("lz", "out") if new[k] != r[k]]
+            if what:
+                self.remember()
+                for p in more:                                  # there is something new to do there
+                    d.setdefault("been", {}).pop(f"{p['x']:.2f},{p['y']:.2f}", None)
+                skip = [s for s in r.get("skip", []) if not self.on(s, stops)]
+                d["shared"] = dict(r, stops=stops, lz=new["lz"], out=new["out"], back=new["back"], region=new["region"],
+                                   skip=skip + [{k: p[k] for k in ("x", "y", "rough", "tasks")} | {"goals": [], "i": old.index(p)} for p in out])
+                self.news = {"at": time.time(), "who": who, "what": what}
+            self.changed()                                      # as it is for you now, under their number
+            d["link"].update(n=n, by=by)
+            self.plan_key = None
+        st.save()
+
+    def send(self, trip):
+        """You send a route to your team. Is it the one you are on, then it becomes one route for all who accept it."""
+        st, team = self.state, self.team
+        if not team.secret:
+            return False
+        if not (trip.get("shared") or trip.get("held")):
+            return team.send_route(share.pack(trip))
+        if trip.get("shared") and st.d.get("link") and team.along():            # they have it already
+            team.tell_link()
+            return team.send_route(st.d["link"]["offer"], st.d["link"]["id"])
+        fresh = team.send_route(share.pack(trip))
+        with st.lock:
+            if trip.get("held"):
+                self.remember()
+                st.d["shared"] = self.own(trip, True)
+            self.changed(team.route[0])
+            self.plan_key = None
+        st.save()
+        team.tell_link()
+        return fresh
 
     def change(self, d):
         """You change the route yourself. d: kind (held, shared or team: which trip) and do:
@@ -318,7 +403,7 @@ class Helper:
             if not trip:
                 raise ValueError
             left = [p for p in trip["route"] if not p["been"]] or trip["route"]
-            old = json.dumps({k: st.d.get(k) for k in ("trip", "shared", "asked", "started", "regear")})
+            old = json.dumps({k: st.d.get(k) for k in TRIP})
             if d["kind"] == "held":
                 r = dict(st.d["trip"], skip=list(st.d["trip"].get("skip", [])))
             elif d["kind"] == "team":           # from here on it is a route of its own
@@ -374,8 +459,14 @@ class Helper:
                 r.pop("exit", None)
             self.before = self.before[-19:] + [old]
             st.d["trip" if mine else "shared"] = r
+            if d["kind"] == "team":
+                st.d["link"] = None
+            elif not mine:
+                self.changed()
             self.plan_key = None
         st.save()
+        if not mine:
+            self.team.tell_link()
 
     @staticmethod
     def put(r, goals):
@@ -509,7 +600,7 @@ class Helper:
                     d["started"] = time.time()
             elif do == "finish" and d.get("started"):
                 self.remember()
-                d.update(trip=None, shared=None, asked={"add": {}, "no": {}}, started=None, regear=None)
+                d.update(trip=None, shared=None, asked={"add": {}, "no": {}}, started=None, regear=None, link=None)
             else:
                 raise ValueError
             self.plan_key = None
@@ -528,9 +619,9 @@ class Helper:
         return share.pack(s) if s and len([p for p in s["route"] if not p["been"]]) <= 40 else None
 
     @staticmethod
-    def own(trip):
-        """The team trip as a route of its own."""
-        return {"region": trip["region"], "stops": [{k: p[k] for k in ("x", "y", "rough", "tasks")} for p in [p for p in trip["route"] if not p["been"]] or trip["route"]], "lz": trip["lz"]["name"],
+    def own(trip, whole=False):
+        """The team trip as a route of its own. whole: with the stops that are done."""
+        return {"region": trip["region"], "stops": [{k: p[k] for k in ("x", "y", "rough", "tasks")} for p in [p for p in trip["route"] if whole or not p["been"]] or trip["route"]], "lz": trip["lz"]["name"],
                 "out": trip["out"]["name"], "back": trip["back"]["name"] if trip["back"] and trip["back"]["take"] else None, "own": True, "skip": []}
 
     def finished(self):
@@ -557,7 +648,7 @@ class Helper:
                 self.state.d["ticks"] = [t for t in self.state.d.get("ticks", []) if not any(hypot(t["x"] - p["x"], t["y"] - p["y"]) < .8 and set(t["tasks"]) & set(p["tasks"]) for p in trip["route"])]
         if trip.get("team") or loot:                    # worked out anew all the time: the one you take stays as it is
             self.remember()
-            self.state.d["shared"], self.plan_key = self.own(trip), None
+            self.state.d["shared"], self.state.d["link"], self.plan_key = self.own(trip), None, None
         elif not trip.get("shared"):
             self.remember()
             self.hold([trip])
@@ -576,7 +667,10 @@ class Helper:
             with self.state.lock:
                 self.remember()
                 self.state.d["shared"], self.state.d["started"], self.plan_key = o["route"], time.time(), None
+                self.changed(route)
+                self.state.d["link"].update(n=0, by="")                 # theirs counts, not yours
         self.team.answer(route, yes)
+        self.team.tell_link()
         self.plan_key = None
 
     def visited(self, pos, active=(), ended=()):
@@ -775,11 +869,26 @@ def close_up(x, y, align, wide=False, area=0):
     return CLOSE[key]
 
 
+TRIP = ("trip", "shared", "asked", "started", "regear", "link")        # what Undo brings back
+
+
+def slim(view, had=()):
+    """The page's data. Your quests and routes are nearly all of it and seldom change, so a page that says which ones
+    it has (two short marks) does not get the same again: less to send, to read and to clean up after."""
+    parts = {k: json.dumps(view[k]) for k in ("tasks", "plan")}
+    tags = [f"{zlib.crc32(t.encode()):08x}" for t in parts.values()]
+    rest = json.dumps({k: v for k, v in view.items() if k not in parts} | {"tags": tags})
+    new = [f'"{k}": {t}' for (k, t), tag, old in zip(parts.items(), tags, [*had, "", ""]) if tag != old]
+    return (rest[:-1] + "".join(", " + n for n in new) + "}").encode()
+
+
 def handler(helper, port=PORT):
     picture = (ROOT / "data" / "map" / "ui.jpg").read_bytes()
     ours = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class H(BaseHTTPRequestHandler):
+        protocol_version, timeout = "HTTP/1.1", 60      # one line stays open: the page asks eight times a second
+
         def log_message(self, *a):
             pass
 
@@ -788,6 +897,9 @@ def handler(helper, port=PORT):
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
+            if code >= 400:                              # what came with it may be unread: start clean next time
+                self.close_connection = True
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -802,8 +914,8 @@ def handler(helper, port=PORT):
                 return self.send((CODE / "gzwhelper" / "ui.html").read_bytes(), "text/html; charset=utf-8")
             if self.path == "/map.jpg":
                 return self.send(picture, "image/jpeg", cache="max-age=86400")
-            if self.path == "/state":
-                return self.send(json.dumps(helper.view()).encode(), "application/json")
+            if self.path == "/state" or self.path.startswith("/state?have="):
+                return self.send(slim(helper.view(), self.path.partition("?have=")[2].split(",")), "application/json")
             m = re.fullmatch(r"/lib/(three|orbit|splats|icons)\.js|/(town)\.js", self.path)
             if m:
                 return self.send((CODE / "gzwhelper" / ("town.js" if m[2] else f"lib/{m[1]}.js")).read_bytes(), "text/javascript; charset=utf-8", cache="max-age=86400" if m[1] else "no-store")
@@ -859,7 +971,7 @@ def handler(helper, port=PORT):
                         raise ValueError
                     n = len([p for p in trip["route"] if not p["been"]]) or len(trip["route"])
                     share.copy(f"Gray Zone route: {trip['region']}, {n} stop{'s' * (n != 1)}\n{share.pack(trip)}")
-                    sent = helper.team.send_route(share.pack(trip)) if helper.team.secret else False
+                    sent = helper.send(trip)
                     return self.send(json.dumps({"sent": sent}).encode(), "application/json")
                 if self.path == "/nearby":
                     for t in d["tasks"][:20]:
@@ -937,7 +1049,7 @@ def handler(helper, port=PORT):
                     if d["on"] and not route:
                         raise ValueError
                     with helper.state.lock:
-                        helper.state.d["shared"], helper.state.d["started"] = route, time.time() if route else None
+                        helper.state.d["shared"], helper.state.d["started"], helper.state.d["link"] = route, time.time() if route else None, None
                     helper.state.save()
                     return self.send(b"{}", "application/json")
                 task, status = d["task"], d["status"]

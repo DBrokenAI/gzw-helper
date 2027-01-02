@@ -153,7 +153,7 @@ def test_steps_are_measured_every_other_picture_and_the_dot_goes_the_same_way(tm
     from gzwhelper import app, hud
     moves = np.random.default_rng(3)
     ends, looks = [], []
-    for stride in (0, .09):
+    for stride in (0, .19):
         w = app.Helper(state_path=tmp_path / f"{stride}.json").watcher
         w.practice.switch(False)
         monkeypatch.setattr("gzwhelper.watcher.STRIDE", stride)
@@ -178,7 +178,7 @@ def test_steps_are_measured_every_other_picture_and_the_dot_goes_the_same_way(tm
                 way.append((g["x"], g["y"]))
         ends.append(way)
         looks.append(n[0])
-    assert looks[1] < .56 * looks[0]
+    assert looks[1] < .5 * looks[0]
     assert hypot(ends[0][-1][0] - 150, ends[0][-1][1] - 150) > .2
     assert max(hypot(a[0] - b[0], a[1] - b[1]) for a, b in zip(*ends)) * 97.5 < 6      # metres
 
@@ -220,3 +220,21 @@ def test_dots_moving_on_an_open_map_do_not_start_a_full_reading(tmp_path):
         assert len(n) == 3                                       # you moved the map: at once
     finally:
         W.screens.active_tab, W.mapread.greens, W.mapread.places = old
+
+
+def test_quests_and_routes_are_sent_again_only_when_they_changed(tmp_path):
+    import json
+    from gzwhelper import app
+    h = app.Helper(state_path=tmp_path / "s.json")
+    h.details.want = lambda ids: None
+    h.state.see_tasks({t: "active" for t in list(h.guide["tasks"])[:40]})
+    full = json.loads(app.slim(h.view()))
+    assert full["tasks"] and full["plan"] and len(full["tags"]) == 2
+    raw = app.slim(h.view(), full["tags"])
+    again = json.loads(raw)
+    assert "tasks" not in again and "plan" not in again and again["tags"] == full["tags"] and "guess" in again
+    assert len(raw) < .3 * len(app.slim(h.view()))
+    h.state.see_tasks({list(h.guide["tasks"])[41]: "active"})
+    new = json.loads(app.slim(h.view(), full["tags"]))
+    assert len(new["tasks"]) > len(full["tasks"])
+    assert json.loads(app.slim(h.view(), ["x"]))["plan"]            # an unknown mark gets everything

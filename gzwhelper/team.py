@@ -70,9 +70,10 @@ class Team:
     def __init__(self, state, guide, place, relays=RELAYS, link=Relay, quests=lambda: {}, zones=lambda: [], order=lambda: None, done=lambda: [], trip=lambda: None):
         self.done, self.trip = done, trip
         self.quests, self.zones, self.order, self.told = quests, zones, order, lambda x, y: None
+        self.moved = lambda who, n, by, route, done: None       # a teammate changed the route you are on together
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
-        self.secret, self.path, self.v = None, [], (0, 0)
+        self.secret, self.me, self.path, self.v = None, "", [], (0, 0)
         self.sent = {}
         self.offers = {}                # {teammate: a route they sent that you have not answered}. Yours never changes by itself.
         old = state.d.get("team")
@@ -123,6 +124,7 @@ class Team:
     def leave(self):
         with self.lock:
             self._shut()
+        self.state.d["link"] = None             # your route is only yours again
         self._keep(None)
 
     def close(self):
@@ -147,6 +149,7 @@ class Team:
                 if time.time() - full >= 5:             # the shared route only goes along now and then
                     before, full = now, time.time()
                     self.tell()
+                    self.tell_link()                    # again and again, so a lost message or a restart never leaves you on two routes
                 elif now != before:
                     before = now
                     self.tell({"r": None})
@@ -259,10 +262,25 @@ class Team:
             return p
         return dict(p, x=round(p["x"] + t["dx"], 4), y=round(p["y"] + t["dy"], 4), off=max(8, p["off"] - t["off"] + 8), lost=p["lost"] and time.time() - t["at"] > 60, since=t["at"])
 
-    def send_route(self, code):
+    def tell_link(self):
+        """The route you are on together, as it is now: [route, change, who made it, the route, the stops you have done]."""
+        k = self.state.d.get("link")
+        if k and self.secret:
+            with self.lock:
+                if self.route and self.route[0] == k["id"]:
+                    self.route = [k["id"], k["offer"]]          # who still has to answer gets to see the newest one
+            self.tell({"r": None, "u": [k["id"], k["n"], k["by"], k["code"], k["done"]]})
+
+    def along(self):
+        """The teammates who are on the same route right now: what you change, they get."""
+        k = self.state.d.get("link")
+        with self.lock:
+            return [i for i, m in sorted(self.mates.items()) if k and m.get("u") and m["u"][0] == k["id"] and time.time() - m["u"][1] < 30 and time.time() - m["at"] < GONE]
+
+    def send_route(self, code, rid=None):
         """Goes along with every message from now on, so a teammate who joins later gets it too."""
         with self.lock:
-            self.route = [secrets.token_hex(4), code]
+            self.route = [rid or secrets.token_hex(4), code]
             fresh = any(time.time() - m["at"] < 20 for m in self.mates.values())
         if self.secret:
             self.tell()
@@ -342,10 +360,22 @@ class Team:
                 s = d.get("s")
                 hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
                 r = d.get("r")
+                u, self.mates[who]["u"] = d.get("u"), (old or {}).get("u")
+                if u is not None:
+                    k, n1, by, text, did1 = u
+                    if not (isinstance(k, str) and re.fullmatch(r"[0-9a-f]{8}", k) and isinstance(by, str) and re.fullmatch(r"([0-9a-f]{12})?", by) and isinstance(text, str) and isinstance(did1, list)):
+                        raise ValueError
+                    self.mates[who]["u"] = (k, time.time())
+                    u = (k, int(number(n1, 0, 1e6)), by, text, {i for i in did1[:80] if isinstance(i, int)})
             except Exception:
                 return
         if hint:
             self.told(*hint)
+        link = self.state.d.get("link")
+        if u and link and u[0] == link["id"] and (u[1], u[2]) > (link["n"], link["by"]):        # the same order everywhere, so everyone ends up with the same route
+            route = share.unpack(u[3], self.guide, 80)
+            if route:
+                self.moved(who, u[1], u[2], route, u[4])
         if r:
             self._route(who, r)
 
@@ -353,13 +383,13 @@ class Team:
         """A route a teammate sent is only an offer: your own stays until you accept it. Asked once, also when it is sent again."""
         if not (isinstance(r, list) and len(r) == 2 and all(isinstance(x, str) for x in r)) or not re.fullmatch(r"[0-9a-f]{8}", r[0]):
             return
-        if r[0] in self.state.d.get("answered", {}) or r[0] == self.state.d.get("shared_id") or self.offers.get(who, {}).get("id") == r[0]:
+        if r[0] in self.state.d.get("answered", {}) or r[0] == self.state.d.get("shared_id") or self.offers.get(who, {}).get("code") == r:
             return
         route = share.unpack(r[1], self.guide)
         if route:
             with self.lock:
                 if self.secret:
-                    self.offers = {**self.offers, who: {"id": r[0], "route": route}}        # their newest one counts
+                    self.offers = {**self.offers, who: {"id": r[0], "route": route, "code": r}}        # their newest one counts
 
     def wants(self):
         """Every quest a teammate who is here is on or could accept."""
@@ -434,4 +464,4 @@ class Team:
             now = time.time()
             mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "color": m.get("c"), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
-            return {"on": bool(self.secret), "color": self.color(), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard()}
+            return {"on": bool(self.secret), "color": self.color(), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard(), "along": self.along()}

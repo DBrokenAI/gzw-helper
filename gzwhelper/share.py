@@ -11,13 +11,17 @@ CODE = re.compile(r"GZW1\.([A-Za-z0-9_-]{8,4000})")
 
 def pack(trip):
     left = [p for p in trip["route"] if not p["been"]] or trip["route"]
-    d = {"r": trip["region"], "s": [[round(p["x"], 2), round(p["y"], 2), int(p["rough"]), p["tasks"]] for p in left],
-         "z": trip["lz"]["name"], "o": trip["out"]["name"], "b": trip["back"]["name"] if trip["back"] and trip["back"]["take"] else None}
+    return code({"region": trip["region"], "stops": left, "lz": trip["lz"]["name"], "out": trip["out"]["name"], "back": trip["back"]["name"] if trip["back"] and trip["back"]["take"] else None})
+
+
+def code(r):
+    """A route as it is kept (see unpack)."""
+    d = {"r": r["region"], "s": [[round(p["x"], 2), round(p["y"], 2), int(p["rough"]), p["tasks"]] for p in r["stops"]], "z": r["lz"], "o": r["out"], "b": r.get("back")}
     raw = zlib.compress(json.dumps(d, separators=(",", ":")).encode(), 9)
     return "GZW1." + base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def unpack(text, guide):
+def unpack(text, guide, most=40):
     """The route in a message, or None if there is none that makes sense here."""
     m = CODE.search(text or "")
     if not m:
@@ -27,7 +31,7 @@ def unpack(text, guide):
         d = json.loads(raw)
         zones, regions = {z["name"] for z in guide["lz"]}, set(guide["regions"]) | {t["region"] for t in guide["tasks"].values()}
         stops = []
-        for x, y, rough, tasks in d["s"][:40]:
+        for x, y, rough, tasks in d["s"][:most]:
             x, y = round(float(x), 2), round(float(y), 2)
             tasks = [t for t in tasks[:12] if isinstance(t, str) and t in guide["tasks"]]
             if not (90 < x < 260 and 90 < y < 190) or not tasks:

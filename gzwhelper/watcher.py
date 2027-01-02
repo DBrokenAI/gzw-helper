@@ -19,7 +19,8 @@ from .track import MOVING, Tracker
 
 BODY = 3600             # seconds what you carried stays on your body (patch notes of February 2025)
 MAP_AGAIN = 10               # seconds until an open map that lies still is read in full once more
-STRIDE = .09                # seconds between two looks at how the scene moved
+LOOK = 120                  # milliseconds between two pictures of the game: Windows keeps to this, about eight a second
+STRIDE, STILL_FOR, REST = .19, 3, .38     # standing still for a while, the scene is compared half as often
 
 
 class Watcher(threading.Thread):
@@ -42,6 +43,7 @@ class Watcher(threading.Thread):
         self._mark_shot, self._metres = None, {}          # the strip above the compass, and the last distance read there
         self._saved, self._misses, self._beside = 0.0, 0, {}
         self._slow, self._views, self._move, self.cap = (0.0, None), [], (0.0, None, None), None
+        self._moved_at = self._toast_at = 0.0
         self.finds = loot.Finds(state, loot.Prices(Path(root) / "data" / "prices.json"), items, guide["loot"] + guide["top_loot"])
         self._shot, self._named, self._bag_at = None, (0.0, None), 0.0
         self.fast = hud.FastCompass(Path(root) / "data" / "compass.npy")
@@ -90,7 +92,7 @@ class Watcher(threading.Thread):
                         self.leave("closed")
                         self.stop_flag.wait(3)
                         continue
-                    cap = self.cap = capture.GameCapture(found[0], 90)
+                    cap = self.cap = capture.GameCapture(found[0], LOOK)
                     continue
                 if not capture.user32.IsWindow(cap.hwnd):
                     cap.stop()
@@ -394,7 +396,7 @@ class Watcher(threading.Thread):
                     self.rolling(menu, at)
                 else:
                     self._roll_small = None
-                if at - self._full_at > .5 and (top := progress.toast_at(menu)) is not None:
+                if at - self._full_at > .5 and not 0 <= at - self._toast_at < .3 and (top := self.toast(menu, at)) is not None:
                     y0, (_, y1, x0, x1) = top, progress.TOAST
                     self._full_at, self._full = at, (at, menu[y0:y1, x0:x1].copy())
                 if tab is None and at - self._dead_at < 60 and at - self._after_at > .25:
@@ -414,6 +416,10 @@ class Watcher(threading.Thread):
                 self.fault(e)
                 self.stop_flag.wait(1)
 
+    def toast(self, menu, at):
+        self._toast_at = at
+        return progress.toast_at(menu)
+
     def walk(self, frame, now):
         """The normal game view: follow the compass and your steps."""
         heading = self.fast.read(frame)
@@ -423,7 +429,7 @@ class Watcher(threading.Thread):
             self._heading_at, self._misses = now, 0
         # Compare with the picture from about a fifth of a second ago.
         # That is most of the work here, and two such pairs in a row say the same: every other picture is enough.
-        if 0 <= now - self._move[0] < STRIDE:
+        if 0 <= now - self._move[0] < (REST if now - self._moved_at > STILL_FOR else STRIDE):
             old, view, move = None, *self._move[1:]
         else:
             view = hud.small(frame)
@@ -431,6 +437,8 @@ class Watcher(threading.Thread):
             self._views = [v for v in self._views if now - v[0] < .6] + [(now, view)]
             move = hud.motion(old[1], view, now - old[0]) if old else None
             self._move = now, view, move
+            if not move or move[1] > MOVING / 2:
+                self._moved_at = now
         rate = move and round(move[1], 1)
         if heading is not None or self.away or self._dead or self.track.flight:
             self._lost_walk = 0.0
