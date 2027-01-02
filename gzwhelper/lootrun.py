@@ -4,6 +4,7 @@ import re
 from itertools import permutations
 from math import hypot
 
+from . import lengths
 from .pvp import REPORTED
 
 WORTH = {"weapons": 3, "gear": 3, "valuables": 2, "medical": 1, "ammo": 1}
@@ -92,8 +93,8 @@ def stakes(stops, outposts, fights):
     return "high" if points >= 3 else "medium" if points >= 1.5 else "low", why
 
 
-def runs(known, zones, pos=None, outposts={}, fights=(), limit=10, have=(), way="mixed"):
-    """The runs, the highest reward first: [{stops, lz, out, worth, n, kinds, way, use, shut, miss, each, stakes, why}]."""
+def runs(known, zones, pos=None, outposts={}, fights=(), limit=10, have=(), way="mixed", size=None):
+    """size: only runs of that length, or None for the ones worth the most at each place. The runs, the highest reward first: [{stops, lz, out, worth, n, kinds, way, use, shut, miss, each, stakes, why}]."""
     get = {t: reach(v["loot"], have, way) for t, v in known.items()}
     get = {t: r for t, r in get.items() if r["n"] and (r["use"] or way != "mine")}
     if not get or not zones:
@@ -106,8 +107,11 @@ def runs(known, zones, pos=None, outposts={}, fights=(), limit=10, have=(), way=
     def walk(ids):
         near = pos and min(dist(pos, spot[t]) for t in ids) <= 8           # you are there already: no flight
         return min(((dist(pos, spot[o[0]]) if near else enter[o[0]][0]) + sum(dist(spot[a], spot[b]) for a, b in zip(o, o[1:])) + enter[o[-1]][0], o) for o in permutations(ids))
-    out, had = [], []
-    for first in sorted(spot, key=lambda t: -spot[t]["worth"]):
+    out, had, sets = [], [], []
+    if size:
+        at = {(p["x"], p["y"]): t for t, p in spot.items()}
+        sets = [tuple(at[p] for p in order) for _, order in lengths.build({t: (p["worth"], [(p["x"], p["y"])]) for t, p in spot.items()}, safe, size)]
+    for first in () if size else sorted(spot, key=lambda t: -spot[t]["worth"]):
         ids = (first,)
         far, order = walk(ids)
         while len(ids) < MOST:
@@ -117,7 +121,10 @@ def runs(known, zones, pos=None, outposts={}, fights=(), limit=10, have=(), way=
                 break
             _, (far, order), t = max(more)
             ids = (*ids, t)
-        if any(len(set(ids) & h) * 2 >= len(ids) for h in had):       # half of it is on a better run already
+        sets.append(order)
+    for order in sets:
+        ids = order
+        if not size and any(len(set(ids) & h) * 2 >= len(ids) for h in had):       # half of it is on a better run already
             continue
         here, kinds = [get[t] for t in order], {}
         if way != "mine" and sum(p["worth"] for p in here) < 3:
@@ -131,6 +138,6 @@ def runs(known, zones, pos=None, outposts={}, fights=(), limit=10, have=(), way=
         level, why = stakes([spot[t] for t in order], outposts, fights)
         out.append({"region": spot[max(order, key=lambda t: spot[t]["worth"])]["region"], "lz": enter[order[0]][1], "out": enter[order[-1]][1], "back": None,
                     "stops": [{"x": spot[t]["x"], "y": spot[t]["y"], "rough": False, "tasks": [t]} for t in order],
-                    "run": {"worth": sum(p["worth"] for p in here), "n": sum(p["n"] for p in here), "kinds": kinds, "way": way, "shut": sum(p["shut"] for p in here),
+                    "run": {"size": size, "worth": sum(p["worth"] for p in here), "n": sum(p["n"] for p in here), "kinds": kinds, "way": way, "shut": sum(p["shut"] for p in here),
                             "use": list(dict.fromkeys(k for p in here for k in p["use"])), "miss": list(dict.fromkeys(k for p in here for k in p["miss"])), "each": here, "stakes": level, "why": why}})
     return sorted(out, key=lambda r: -r["run"]["worth"])[:limit]

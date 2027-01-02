@@ -1,6 +1,8 @@
 """Friendly players the game itself shows you: squares above your compass with the metres to them, and the same
 squares on your open map. Blue is your faction, green your squad. Only what is on your screen, and only friends."""
-from math import atan2, degrees, hypot
+from math import atan2, degrees, hypot, log
+
+import numpy as np
 
 CELL = 97.5                 # metres in one grid cell
 RUN = 7.0                   # metres a second a friend may move between two looks
@@ -10,6 +12,50 @@ VIEW = 33                   # degrees to each side that the compass shows with a
 
 def angle(a, b):
     return (a - b + 180) % 360 - 180
+
+
+WIDE = 4000.0               # metres: someone whose place nobody knows can be anywhere
+OTHER, UNSEEN, CLEAR = 7.0, 3.0, 6.0           # what it costs when a mark is someone else, when a teammate has no mark, and how much better the best must be
+GATE = {1: 14.0, 2: 18.5, 3: 22.5, 4: 26.1}         # more than this apart cannot be true (99.9 %)
+
+
+def who(spots, mates, shared=3.0, score=None):
+    """Which mark is which teammate, all of them weighed together: {place in mates: place in spots}, only where there is no
+    doubt. spots: [(x, y, off)], mates: [(x, y, off)] or None for a place nobody knows, all in metres. shared: how far off you
+    are yourself. That moves every mark the same way, so two marks together still tell who is who.
+    score: another way to weigh [(place in mates, place in spots)]: (how far apart, how unsure, ...)."""
+    spots, mates, free = spots[:5], mates[:5], 2 * log(WIDE ** 2)
+    if sum(m is None for m in mates) and len(spots) > len(mates):        # someone outside your team is there too: then it could be them
+        known = [i for i, m in enumerate(mates) if m]
+        return {known[i]: j for i, j in who(spots, [mates[i] for i in known], shared, score and (lambda near: score([(known[a], b) for a, b in near]))).items()} if known else {}
+    found = []
+
+    def weigh(pick):
+        near = [(i, j) for i, j in pick.items() if mates[i]]
+        cost = (free + OTHER) * (len(spots) - len(pick)) + UNSEEN * (len(mates) - len(pick)) + free * (len(pick) - len(near))
+        if near:
+            far, loose, *_ = (score or plain)(near)
+            if far > GATE.get(len(near), 30):
+                return
+            cost += far + loose
+        found.append((cost, pick))
+
+    def plain(near):
+        n = len(near)
+        C = np.full((n, n), shared ** 2) + np.diag([mates[i][2] ** 2 + spots[j][2] ** 2 for i, j in near])
+        d = np.array([[spots[j][k] - mates[i][k] for k in (0, 1)] for i, j in near])
+        return float(np.sum(d * np.linalg.solve(C, d))), 2 * float(np.linalg.slogdet(C)[1])
+
+    def go(i, pick):
+        if i == len(mates):
+            return weigh(pick)
+        go(i + 1, pick)
+        for j in range(len(spots)):
+            if j not in pick.values():
+                go(i + 1, {**pick, i: j})
+    go(0, {})
+    best, pick = min(found, key=lambda f: f[0])
+    return {i: j for i, j in pick.items() if all(c - best >= CLEAR for c, p in found if p.get(i) != j)}
 
 
 class Friends:

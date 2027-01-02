@@ -27,8 +27,10 @@ To run from source instead: install Python 3.12, then `setup.cmd`. That copy upd
 - **Both quest lists:** the Quests box switches between both of you and only yours, and suggested routes are ranked by what each of you has and still needs (`planner.suggest`). Both need 1.18 for that
 - **Live teammates:** places go out five times a second with speed and direction, so the dot runs on smoothly between messages. Both need 1.7 for that
 - **Friendlies on your compass:** the distance the game prints above them puts you and a teammate right, and others of your faction show roughly on the map
+- **Your whole squad in one sum:** when one of you opens the map, or sees another on the compass, everyone is put right, also someone without a position yet. Needs the same version for everyone in the team
 - **Unload / Regear:** goes by the nearest outpost first, then on with your quests
 - **Loot runs by key:** with the keys you have, without any, or mixed
+- **Short, medium or long:** choose how far you want to walk, for quest trips, loot runs and team routes
 - **Your squad on the in-game map:** the green squares are never taken for you, and with a teammate in your squad they give their exact place, on your screen and on theirs
 - **One landing zone is enough:** teammates' unlocked landing zones count for your trips too, and it says who orders the helicopter
 - **Your route, your way:** every trip is listed at the top of the main screen and drawn on the map. Change route moves, skips or adds stops and picks the landing zones; clicking a stop, quest or landing zone on the map does the same. Your order stays until you change it, and Undo takes a change back

@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from . import match, capture, fit, flight, hud, lobby, loot, mapread, marks, progress, questmap, readers, screens
-from .friends import Friends
+from .friends import WIDE, Friends, who
 from .practice import Practice
 from .scan import Scan
 from .track import MOVING, Tracker
@@ -52,6 +52,7 @@ class Watcher(threading.Thread):
         self.stations = {l["name"].lower(): (d["id"], l["level"]) for d in guide["hideout"]["stations"] for l in d["levels"]}
         self.parts = {v["name"].lower(): k for k, v in guide["items"].items() if v["cat"] in ("hideout", "tools")}
         self.not_outposts = [z["name"] for z in guide["lz"]] + list(self.regions) + sorted({t["vendor"] for t in guide["tasks"].values()})
+        self.looks = lambda seen, now: None         # your squad on your compass, for the sum of all of you
         self.friends, self.mates, self.sighted = Friends(), lambda now: [], lambda who, x, y, off, now: None
         self.squad = lambda marks, now: None            # who wants to know where your squad is
         self.stop_flag = threading.Event()
@@ -521,22 +522,24 @@ class Watcher(threading.Thread):
         team, green = self.mates(now), any(k == "green" for k, *_ in seen)
         # Green is your squad. Without any green your teammate may be in another squad: then they are blue like everyone else.
         mine = [s for s in spots if s[0] == "green"] if green else spots
-        room = lambda m, s: 2 * (me["off"] + m["off"]) + 20 + .05 * s[1]
-        away = lambda m, s: hypot(me["x"] + s[4] - m["x"], me["y"] + s[5] - m["y"]) * 97.5
-        lost = me["lost"] or len(team) == 1 and team[0]["lost"]
-        sole = green and len(team) == 1 and sum(k == "green" for k, *_ in seen) == 1          # no doubt who that is
-        pairs = [(m, s) for m in team for s in mine if sole and lost or not m["lost"] and not me["lost"] and away(m, s) <= room(m, s)
-                 and (green or me["off"] + m["off"] <= 90)]
+        both = self.looks([(s[1], s[2], s[3]) for s in mine], now) if green and mine else None
+        if both is not None:
+            known = [s for s in mine if (s[1], s[2], s[3]) in both]
+            return self.friends.see((me["x"], me["y"]), heading, [(me["x"] + s[4], me["y"] + s[5], me["off"] + max(3, s[1] * radians(s[3])), s[0], s[1]) for s in spots if s not in known], now) if not me["lost"] else None
+        if not green:                                   # a blue one is only a teammate where you both know well where you are
+            team = [m for m in team if not me["lost"] and not m["lost"] and me["off"] + m["off"] <= 90]
+        elif sum(k == "green" for k, *_ in seen) > len(mine):           # one more outside your view: who that is stays open
+            team = [m for m in team if not m["lost"]]
+        pairs = [(team[i], mine[j]) for i, j in who([((me["x"] + s[4]) * 97.5, (me["y"] + s[5]) * 97.5, 3 + s[1] * radians(s[3])) for s in mine],
+                 [None if m["lost"] else (m["x"] * 97.5, m["y"] * 97.5, (m["off"] + 8) / 1.3) for m in team], WIDE if me["lost"] else (me["off"] + 8) / 1.3).items()] if team and mine else []
         known = []
-        for m, s in pairs:
-            if sum(a is m for a, _ in pairs) > 1 or sum(b is s for _, b in pairs) > 1:
-                continue                                # could be either of two
+        for m, s in sorted(pairs, key=lambda p: p[0]["off"]):           # the one who knows best first
             old, key = self._beside.get(m["id"]), (now, s[1], s[0])
             self._beside[m["id"]] = key
             if not old or now - old[0] > 6 or abs(s[1] - old[1]) > 14 * (now - old[0]) + 4:
                 known.append(s)                         # a number alone may be misread: the next one has to go with it
                 continue
-            if me["lost"] and not m["lost"] and m["off"] <= 150:           # you could be anywhere, they are not: start from them
+            if t.live()["lost"] and not m["lost"] and m["off"] <= 150:           # you could be anywhere, they are not: start from them
                 t.hint(m["x"] - s[4], m["y"] - s[5], now, m["off"] + 5)
             if m["lost"] or t.beside(m["x"], m["y"], s[1], s[2], s[3], m["off"], now):
                 g = t.live()
@@ -554,7 +557,7 @@ class Watcher(threading.Thread):
             x, y = sorted((s["ax"] * x0 + s["bx"], s["ax"] * x1 + s["bx"])), sorted((s["ay"] * y0 + s["by"], s["ay"] * y1 + s["by"]))
             self.friends.on_map(mapread.places(mapread.blues(frame), s), "blue", now, (*x, *y))
             team = self.mates(now)
-            self.friends.on_map([p for p in mates if not any(hypot(p[0] - m["x"], p[1] - m["y"]) * 97.5 < 2 * m["off"] + 100 for m in team)], "green", now, (*x, *y))
+            self.friends.on_map([p for p in mates if not any(m["x"] is not None and hypot(p[0] - m["x"], p[1] - m["y"]) * 97.5 < 2 * m["off"] + 100 for m in team)], "green", now, (*x, *y))
 
     def reader(self):
         """The one text reader: both threads that read share it, for it takes about 90 MB."""

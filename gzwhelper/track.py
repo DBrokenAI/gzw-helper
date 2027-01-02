@@ -4,7 +4,7 @@ The compass says where you look, the moving scene says which way and how fast
 you go. The distance the compass shows to your pin or landing zone pulls the guess
 back to where you are (mark), and every time you open the map the true position
 replaces it. Both teach the helper how you move (learn.py)."""
-from collections import Counter
+from collections import Counter, deque
 from math import atan2, degrees, floor, hypot, log, radians
 from statistics import median
 from threading import RLock
@@ -38,6 +38,7 @@ class Tracker:
             saved = {}
         self.d = {"v": 2, "num": 0.0, "den": 0.0, "checks": [], "legs": [], "model": None, "score": None} | saved
         self.fixed, self.lock, self.extra, self.landed, self.taught = None, RLock(), 0, None, 0
+        self.odo, self.news = [int(time()) % 10 ** 8, 0.0, 0.0, 0.0], deque(maxlen=12)            # for the squad: this walk, metres east and north, seconds unseen, and what showed where you are
         self.nudged = 0.0, 0.0                  # how far the compass has moved the guess, in cells: that is no walking
         self.clear()
         if here and 0 <= time() - here[2] < 180:        # restarted a moment ago: carry on from there
@@ -90,6 +91,7 @@ class Tracker:
         if dt > 3 or self.heading is None or now - self.seen > 6 or not self.looks:
             if self.course and now - self.course[0] < COAST:        # walking on, if your walks show that helps
                 self._add("c", min(dt, COAST), *self.course[1:])
+            self.odo[3] += dt
             self.blind, self.go = self.blind + dt, 0        # nothing to go by: don't make up a direction
             if self.leg:
                 self.leg["blind"] += dt
@@ -105,7 +107,35 @@ class Tracker:
         self.course = now, self.heading + self.way, self.heading
         self._add(self.rate(now), dt, *self.course[1:])
 
+    def _walk_on(self):
+        """Another walk begins, somewhere else: what came before says nothing about it."""
+        self.odo = [self.odo[0] + 1, 0.0, 0.0, 0.0]
+
+    def _tell(self, kind, *what):
+        self.news.append([kind, self.odo[0], self.odo[1], self.odo[2], *what])
+
+    def adopt(self, z, C, now):
+        """What your whole squad knows about where you are, when that is clearly more than your own steps say."""
+        with self.lock:
+            if not self.fixed or self.flight:
+                return False
+            p, own = self._ahead()
+            if np.trace(C[:2, :2]) > .8 * np.trace(own[:2, :2]) and self.blind <= 60:
+                return False
+            if np.trace(C[:2, :2]) > 2 * 200 ** 2:          # nobody knows
+                return False
+            a, b = z[:2] / CELL
+            self.cov, self.spot, self.bias = C, None, (float(z[2]), float(z[3]))
+            self.bins, self.extra, self.blind, self.met = {}, 0, 0.0, now
+            self.fixed = float(a), float(b), self.fixed[2]
+            self.nudged = tuple(round(v + float(m) / CELL, 4) for v, m in zip(self.nudged, z[:2] - p))
+            return True
+
     def _add(self, *what):
+        one = {}
+        learn.add(one, *what)
+        d = learn.went(self.how, one)[0]
+        self.odo[1], self.odo[2] = self.odo[1] + d.real, self.odo[2] + d.imag
         learn.add(self.bins, *what)
         if self.leg:
             learn.add(self.leg["bins"], *what)
@@ -136,6 +166,7 @@ class Tracker:
                 return False
             if not self._toward(np.array([x, y]) * CELL, metres, now, way, sure, loose):
                 return False
+            self._tell("k", x, y, metres, way, sure, loose)
             x, y, _ = self.fixed
             off = self._off(self.cov)
             new = off < 16 and self._walked(x, y, now)
@@ -325,7 +356,10 @@ class Tracker:
     def fix(self, x, y, now):
         """Your map just showed where you really are."""
         with self.lock:
+            if self.flight or not self.fixed:
+                self._walk_on()
             new = self._fix(x, y, now)
+            self._tell("f", x, y, 6)
             legs, had = self.d["legs"], self.d["model"]
         if new:                             # outside the lock, so the dot keeps moving
             self._learn(legs, had)
@@ -362,6 +396,7 @@ class Tracker:
             heading, last, seen = self.heading, self.last, getattr(self, "seen", now)
             self.clear()
             self.heading, self.last, self.seen = heading, last, seen
+            self._walk_on()
             self.fixed, self.extra, self.landed = (x, y, now), 60, None
             self.flight = {"x": x, "y": y, "at": now, "end": now + max(left, 1), "to": to, "guess": guess}
 
@@ -372,6 +407,7 @@ class Tracker:
             heading, last, seen = self.heading, self.last, self.seen
             self.clear()
             self.heading, self.last, self.seen = heading, last, seen
+            self._walk_on()
             if f["to"]:
                 self.landed = f["to"][1:]
                 self.fixed, self.extra = (*self.landed, f["end"] + 2), 60 if f["guess"] else 30       # a moment to get out
@@ -384,6 +420,7 @@ class Tracker:
             if self.fixed:
                 at = self.guess()
                 self.clear()
+                self._walk_on()
                 self.fixed, self.blind = (at["x"], at["y"], self.fixed[2]), 999
 
     def hint(self, x, y, now, loose=6):
@@ -393,7 +430,10 @@ class Tracker:
             looks, ground, heading, last = self.looks, self.ground, self.heading, self.last
             self.clear()
             self.looks, self.ground, self.heading, self.last, self.seen = looks, ground, heading, last, now
+            if not self.fixed:
+                self._walk_on()
             self.fixed, self.extra = (x, y, now), loose
+            self._tell("f", x, y, loose)
 
     def saved(self):
         """What to remember through a restart."""
@@ -404,7 +444,7 @@ class Tracker:
         """Just what the moving dot needs, many times a second."""
         with self.lock:
             g = self.guess()
-            return g and dict(g, moving=1 if self.flight else self.go)
+            return g and dict(g, moving=1 if self.flight else self.go, odo=None if self.flight else [self.odo[0], *(round(v, 1) for v in self.odo[1:])])
 
     def guess(self, now=None):
         with self.lock:

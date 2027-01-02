@@ -20,9 +20,12 @@ def test_best_reward_first_and_zones_you_can_use():
     plan = Planner(G)
     for z in plan.lz:
         z["state"] = "open" if z["name"] in ("Tango 1", "Hotel 2", "Golf 3", "Juliett 2", "Lima 1") else "locked"
-    l = plan.loot_runs()
-    w = [r["loot_run"]["worth"] for r in l]
-    assert len(l) >= 4 and w == sorted(w, reverse=True)
+    every = plan.loot_runs()
+    for n in (None, "short", "medium", "long"):
+        w = [r["loot_run"]["worth"] for r in every if r["loot_run"]["size"] == n]
+        assert w and w == sorted(w, reverse=True)
+    l = [r for r in every if not r["loot_run"]["size"]]
+    assert len(l) >= 4
     for r in l:
         assert {r["lz"]["name"], r["out"]["name"]} <= {"Tango 1", "Hotel 2", "Golf 3", "Juliett 2", "Lima 1"}
         assert 1 <= len(r["route"]) <= lootrun.MOST and not r["theirs"] and not r["over"]

@@ -1,4 +1,5 @@
 """Decides where to go next and what matters there. No screen reading in here."""
+import json
 from collections import OrderedDict, defaultdict
 from itertools import pairwise, permutations
 from math import hypot
@@ -6,7 +7,7 @@ from statistics import median
 
 import numpy as np
 
-from . import lootrun
+from . import lengths, lootrun
 from .hideout import cheapest
 from .pvp import REPORTED
 
@@ -236,7 +237,7 @@ class Planner:
                 pts[t["region"]].append(s)
         self.centre = {r: {"x": median(p["x"] for p in v), "y": median(p["y"] for p in v)} for r, v in pts.items()}
         self.centre.update(guide.get("regions", {}))
-        self._found, self._builds = {}, {}
+        self._found, self._builds, self._sized = {}, {}, {}
         self._spots = np.array([[p["x"], p["y"]] for p in guide["loot"]]) if guide["loot"] else np.zeros((0, 2))
         self.lz = [dict(z, state="unknown") for z in guide["lz"]]
         # How many different quests come after each one, all the way down its chain.
@@ -832,7 +833,7 @@ class Planner:
         here = [s for s in steps if dist(s, g) < .8 and s["n"] in g.get("after", ())]
         return any(k["n"] in g.get("after", ()) and dist(k, g) >= .8 and s["n"] in k.get("after", ()) for s in here for k in steps)
 
-    def _route(self, trip, pos=None, been=(), outposts={}, now=0, keep=None, only=True):
+    def _route(self, trip, pos=None, been=(), outposts={}, now=0, keep=None, only=True, post=True):
         """The walk itself. Every point is one of the trip's own markers, never a
         spot in between, and the landing zone is the one that makes it shortest."""
         points, legs = [], [trip, *trip["then"]]
@@ -862,7 +863,7 @@ class Planner:
         points = points or past
         close = [z for z in usable if min(dist(z, p) for p in points) <= 12] or [min(usable, key=lambda z: min(dist(z, p) for p in points))]
         starts = [pos] if pos and min(dist(pos, p) for p in points) <= 8 else close
-        trip["back"] = back = self._back(points, outposts, now, None if past else starts, DETOUR / 2 if starts == [pos] else DETOUR)
+        trip["back"] = back = post and self._back(points, outposts, now, None if past else starts, DETOUR / 2 if starts == [pos] else DETOUR) or None
         first = back if back and back["take"] else None          # secure it, then start the walk from there
         # Out by a landing zone that is not on an enemy outpost's doorstep, if there is one.
         foes = [o for n, o in outposts.items() if o["owner"] == "enemy" and not (first and n == first["name"])]
@@ -947,7 +948,51 @@ class Planner:
     def loot_runs(self, pos=None, outposts={}, fights=(), have={}):
         """The best loot runs from the landing zones you can use, as trips to look at and take: with your keys, without any, and mixed."""
         mine = {k for k, v in self.g["key_guide"].items() if have.get(v["item"], 0) > 0}
-        return [dict(self.shared(r, {}, pos, {}, outposts, (), fights), shared=False, loot_run=r["run"]) for w in (lootrun.WAYS if mine else ("none",)) for r in lootrun.runs(self.loots, self.usable(), pos, outposts, fights, have=mine, way=w)]
+        return [dict(self.shared(r, {}, pos, {}, outposts, (), fights), shared=False, loot_run=r["run"]) for w in (lootrun.WAYS if mine else ("none",)) for n in (None, *lengths.SIZES) for r in lootrun.runs(self.loots, self.usable(), pos, outposts, fights, have=mine, way=w, size=n)]
+
+    def sized(self, mine, mates=(), pos=None, details={}, outposts={}, been=(), now=0, fights=()):
+        """Short, medium and long routes, the most quests for the walking first. mine: {quest: status}, mates: the same for
+        each teammate. size: which length, for_: "me" with only your quests, or "team" with something for every one of you."""
+        on = lambda m: {t for t, s in m.items() if s == "active" and t in self.g["tasks"]}
+        yours, theirs, out = on(mine), [on(m) for m in mates], []
+        foes = [o for o in outposts.values() if o["owner"] == "enemy"]
+        zones = [z for z in self.usable() if all(dist(z, o) > 2.5 for o in foes)] or self.usable()
+        goals = {t: [g for g in self._goals(t, details.get(t), None) if g["kind"] != "hunt" and f"{g['x']:.2f},{g['y']:.2f}" not in been] for t in yours.union(*theirs)}
+        places = {t: list(dict.fromkeys((g["x"], g["y"]) for g in l)) for t, l in goals.items() if l}
+        for who, pool in (("me", yours), ("team", yours.union(*theirs) if theirs else ())):
+            worth = lambda t: 1 if who == "me" else 1 + 2 * (sum(t in m for m in (yours, *theirs)) - 1)           # one walk, and it is done for more of you
+            units = {t: (worth(t), places[t]) for t in sorted(pool) if t in places}
+            good = (lambda ids: True) if who == "me" else lambda ids: all(set(ids) & m for m in (yours, *theirs))
+            for name in lengths.SIZES:
+                key = json.dumps([who, name, sorted(units.items()), [z["name"] for z in zones], [sorted(m & set(units)) for m in (yours, *theirs)]])
+                if key not in self._sized:
+                    self._sized[key] = [r for ids, _ in lengths.build(units, zones, name, good) if (r := self._fit(ids, goals, name, good, outposts, now))]
+                    while len(self._sized) > 24:
+                        self._sized.pop(next(iter(self._sized)))
+                for r in self._sized[key]:
+                    ids = {t for p in r["stops"] for t in p["tasks"]}
+                    trip = self.shared(r, mine, pos, details, outposts, been, fights) | {"shared": False, "size": name, "for_": who}
+                    if who == "team":
+                        both = {t for t in ids & yours if all(t in m for m in theirs)}
+                        whose = {t: "both" if t in both else "you" if t in yours else "mate" for t in ids}
+                        trip |= {"team": True, "kind": "both" if both == ids else "mixed", "accept": {}, "both": sorted(both), "whose": whose,
+                                 "gain": {k: sum(w == k for w in whose.values()) for k in ("both", "you", "mate")} | {"take": 0}}
+                    out.append(trip)
+        return out
+
+    def _fit(self, ids, goals, name, good, outposts, now):
+        """The real walk past these quests, every step in its order. That can be longer than it looked: then the last one stays home."""
+        ids, (lo, hi) = list(ids), lengths.SIZES[name]
+        while ids and good(ids):
+            s = self._stop([g for t in ids for g in goals[t]], set(ids), None) | {"then": [], "score": 0, "leave": None}
+            self._route(s, None, (), outposts, now, post=False)         # an outpost first would be a longer walk than you asked for
+            walk = sum(p["cells"] for p in s["route"]) + s["out"]["cells"]
+            if lo < walk <= hi:
+                return {"region": s["region"], "stops": [{k: p[k] for k in ("x", "y", "rough", "tasks")} for p in s["route"]], "lz": s["lz"]["name"], "out": s["out"]["name"], "back": None}
+            if walk <= lo:
+                return None
+            ids.pop()
+        return None
 
     def _back(self, points, outposts, now, starts, detour):
         """Where you come back to if you die on this trip. An outpost you hold is a

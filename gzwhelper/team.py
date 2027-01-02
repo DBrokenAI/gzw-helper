@@ -13,9 +13,11 @@ import secrets
 import threading
 import time
 import uuid
-from math import hypot
+from math import cos, hypot, radians, sin
 
 from . import share
+from .friends import who as match_marks
+from .joint import Squad
 from .readers import NAME
 
 INVITE = re.compile(r"GZWT1\.([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])")
@@ -77,6 +79,7 @@ class Team:
         self.again = None               # changes when you send the same route once more
         self.secret, self.me, self.path, self.v = None, "", [], (0, 0)
         self.sent = {}
+        self.squad, self.news, self.adopt, self.out, self.last_look, self.told_news = Squad(), lambda: [], lambda z, C, now: None, [], [], 0
         self.offers = {}                # {teammate: a route they sent that you have not answered}. Yours never changes by itself.
         old = state.d.get("team")
         if isinstance(old, str) and INVITE.fullmatch("GZWT1." + old):
@@ -103,6 +106,8 @@ class Team:
             links, self.links = self.links, []
             threading.Thread(target=lambda: (time.sleep(.5), [x.close() for x in links]), daemon=True).start()
         self.secret, self.mates, self.route, self.offers = None, {}, None, {}
+        self.squad.clear()
+        self.out, self.last_look = [], []
 
     def _keep(self, secret):
         with self.state.lock:
@@ -146,13 +151,14 @@ class Team:
         while not stop.wait(TICK):
             try:
                 g = self.place()
+                self.together(g, time.time())
                 speed = self.speed(g, time.time())
                 now = (g["x"], g["y"], g["heading"] and round(g["heading"] / 3), g["lost"], g["since"], speed) if g else None
                 if time.time() - full >= 5:             # the shared route only goes along now and then
                     before, full = now, time.time()
                     self.tell()
                     self.tell_link()                    # again and again, so a lost message or a restart never leaves you on two routes
-                elif now != before:
+                elif now != before or any(o[1] for o in self.out):
                     before = now
                     self.tell({"r": None})
                 # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
@@ -214,6 +220,88 @@ class Team:
                 self.v = round((x1 - x) / (now - t), 4), round((y1 - y) / (now - t), 4)
         return self.v
 
+    # ---- where all of you are, worked out together
+    def joint(self, now=None):
+        """Only when everyone in your team has a helper that tells how they walk. Otherwise each place is worked out by itself."""
+        here = [m for m in self.mates.values() if (now or time.time()) - m["at"] < GONE]
+        return bool(self.secret and here) and all(m.get("o", 0) != 0 for m in here)
+
+    def together(self, g, now):
+        """Your own part: how you walked, and what showed where you are. Then back: what your squad knows about you."""
+        with self.lock:
+            fresh = self.news()
+            if not self.secret:
+                return
+            self.squad.moved(self.me, g and g.get("odo"), g)
+            for i in [i for i in self.squad.ids if i != self.me and (i not in self.mates or now - self.mates[i]["at"] > GONE)]:
+                self.squad.drop(i)
+            for k in fresh:
+                self._event(self.me, k, now)
+                self._send(k)
+            part = self.squad.part(self.me) if self.joint(now) and self.me in self.squad.ids else None
+        if part:
+            self.adopt(*part, now)
+
+    def _send(self, k):
+        self.told_news = max(self.told_news + 1, time.time_ns() // 1_000_000)
+        self.out = self.out[-11:] + [[[self.told_news, *k], 3]]           # three times: a message may get lost
+
+    def _event(self, i, k, now):
+        kind, walk, east, north, *what = k
+        s = self.squad
+        free = [j for j in [self.me, *(j for j, m in self.mates.items() if now - m["at"] < GONE)] if j != i and j not in s.ids]
+        if kind == "m":
+            return s.marks(i, what[0], free)
+        if i not in s.ids or s.odo[i][0] != walk:
+            return {}
+        if kind == "f":
+            s.fix(i, *what, (east, north))
+        elif kind == "k":
+            s.pin(i, *what, (east, north))
+        elif kind == "s":
+            return s.looks(i, what[0], now, free)
+        return {}
+
+    def _check(self, k):
+        """One piece of news from a teammate, every number in it checked."""
+        n, kind, walk, east, north, *what = k
+        at = [number(n, 0, 1e14), kind, number(walk, 0, 1e9), number(east, -1e6, 1e6), number(north, -1e6, 1e6)]
+        if kind == "f":
+            x, y, off = what
+            return [*at, number(x, 80, 270), number(y, 80, 200), number(off, 0, 1e5)]
+        if kind == "k":
+            x, y, metres, way, sure, loose = what
+            return [*at, number(x, 80, 270), number(y, 80, 200), number(metres, 0, 3e4), None if way is None else number(way, -720, 720), None if sure is None else number(sure, 0, 90), number(loose, 0, 1e3)]
+        if kind == "m":
+            return [*at, [(number(x, 80, 270), number(y, 80, 200)) for x, y in what[0][:5]]]
+        if kind == "s":
+            return [*at, [(number(m, 0, 3e4), number(w, -720, 720), number(s, 0, 90)) for m, w, s in what[0][:5]]]
+        raise ValueError
+
+    def looks(self, seen, now):
+        """Your compass shows your squad: [(metres, way, how sure)]. Which of them are teammates, or None when your team cannot do this yet."""
+        with self.lock:
+            o = self.squad.odo.get(self.me)
+            if not self.joint(now) or not o:
+                return None
+            k = ["s", *o[:3], [[m, round(w, 1), round(s, 1)] for m, w, s in seen]]
+            fresh = now - self.squad.looked.get(self.me, 0) >= .9
+            if fresh:
+                got = self._event(self.me, k, now)
+                self._send(k)
+                self.last_look = [seen[j] for j in got.values()]
+                me = self.squad.at(self.me)
+                for i, j in got.items():
+                    if i not in self.squad.ids and me and me["off"] <= 150 and now - self.sent.get(i, 0) > 3:           # nobody knew where they are: now you do
+                        self.sent[i], (m, w, sure) = now, seen[j]
+                        self.tell({"r": None, "e": [i, round(me["x"] + m * sin(radians(w)) / 97.5, 4), round(me["y"] + m * cos(radians(w)) / 97.5, 4), round(me["off"] + 5 + m * radians(sure))]})
+            return [s for s in seen if any(abs(s[0] - m) < 15 and abs((s[1] - w + 180) % 360 - 180) < 8 for m, w, _ in self.last_look)]
+
+    def _at(self, i, m):
+        """A teammate's place, the best there is."""
+        b, j = self.best(m), self.squad.at(i) if self.joint() else None
+        return dict(b, x=j["x"], y=j["y"], off=j["off"], lost=False) if j and b and j["off"] <= 400 else b
+
     def tell(self, extra=None):
         g = self.place()
         p = g and {"v": self.v, "x": g["x"], "y": g["y"], "h": g["heading"], "off": g["off"], "lost": bool(g["lost"]), "age": max(0, round(time.time() - g["since"]))}
@@ -221,27 +309,36 @@ class Team:
             if not self.secret:
                 return
             self.last = max(self.last + 1, time.time_ns() // 1_000_000)
-            raw = json.dumps({"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | ({"w": self.name()} if extra is None else extra), separators=(",", ":")).encode()
+            new = [o[0] for o in self.out if o[1]][:6]
+            for o in self.out:
+                o[1] -= o[0] in new
+            raw = json.dumps(({"o": g and g["odo"], "j": new} if not g or "odo" in g else {}) | {"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | ({"w": self.name()} if extra is None else extra), separators=(",", ":")).encode()
             nonce = secrets.token_bytes(12)
             raw, links = nonce + self.box.encrypt(nonce, raw, self.topic.encode()), list(self.links)
         for x in links:
             x.send(raw)
 
     def marks(self, spots, now):
-        """Your in-game map shows your squad exactly. With one mark and one teammate it is clear whose it is;
-        with more, a mark counts for whoever is the only one close to it."""
+        """Your in-game map shows your squad exactly, so one of you opening it puts all of you right. All marks and teammates
+        are weighed together, also one whose place nobody knows yet: what is left over is them."""
         out = []
         with self.lock:
-            here = {i: m for i, m in self.mates.items() if now - m["at"] < GONE and m["p"]}
-            for i, m in here.items():
-                p, fair = m["p"], lambda p, s: hypot(p["x"] - s[0], p["y"] - s[1]) * 97.5 <= 2 * p["off"] + 100
-                if len(here) == len(spots) == 1:
-                    mine = spots if fair(p, spots[0]) or p["lost"] or p["off"] > 150 else []      # sure to be elsewhere: that is someone else
-                else:
-                    mine = [s for s in spots if fair(p, s) and not any(fair(o["p"], s) for j, o in here.items() if j != i)]
-                if len(mine) == 1:
-                    x, y = mine[0]
-                    m["true"] = {"x": x, "y": y, "at": now, "dx": x - p["x"], "dy": y - p["y"], "off": p["off"], "since": p["since"]}
+            here = [(i, m) for i, m in self.mates.items() if now - m["at"] < GONE]
+            if self.joint(now) and (o := self.squad.odo.get(self.me, (0, 0, 0))):
+                k = ["m", *o[:3], [[round(x, 3), round(y, 3)] for x, y in spots[:5]]]
+                got = self._event(self.me, k, now)
+                if now - self.sent.get("m", 0) > 2:
+                    self.sent["m"] = now
+                    self._send(k)
+                out = [[i, *spots[j]] for i, j in got.items() if i not in self.squad.ids]
+                here = []
+            best = [self.best(m) for _, m in here]
+            seen = match_marks([(x * 97.5, y * 97.5, 5) for x, y in spots], [(p["x"] * 97.5, p["y"] * 97.5, (p["off"] + 25) / 1.3) if p and not p["lost"] and p["off"] <= 150 else None for p in best])
+            for k, (i, m) in enumerate(here):
+                if k in seen:
+                    (x, y), p = spots[seen[k]], m["p"]
+                    if p:                       # without one their helper takes it over and says it itself
+                        m["true"] = {"x": x, "y": y, "at": now, "dx": x - p["x"], "dy": y - p["y"], "off": p["off"], "since": p["since"]}
                     out.append([i, x, y])
         for spot in out:
             if now - self.sent.get(spot[0], 0) > 3:         # their own helper wants to know too
@@ -253,8 +350,10 @@ class Team:
         out = []
         with self.lock:
             for i, m in self.mates.items():
-                if m["p"] and now - m["at"] < 20:
-                    b, dt = self.best(m, seen=False), min(max(now - m["at"], 0), 2)
+                if not m["p"] and now - m["at"] < 20:
+                    out.append({"id": i, "x": None, "y": None, "off": 1e5, "lost": True})
+                elif m["p"] and now - m["at"] < 20:
+                    b, dt = self._at(i, m) if self.joint(now) else self.best(m, seen=False), min(max(now - m["at"], 0), 2)
                     out.append({"id": i, "x": b["x"] + b.get("vx", 0) * dt, "y": b["y"] + b.get("vy", 0) * dt, "off": b["off"] + 5 * max(now - m["at"] - 2, 0), "lost": b["lost"]})
         return out
 
@@ -262,10 +361,15 @@ class Team:
         """You have them in sight, so you know exactly where they are from you: show them there, and move them on from there."""
         with self.lock:
             m = self.mates.get(who)
-            if m and m["p"]:
-                b = self.best(m, seen=False)
+            b = m and m["p"] and self.best(m, seen=False)
+            if b:
                 dt = min(max(now - m["at"], 0), 2)
                 m["near"] = {"dx": x - b["x"] - b.get("vx", 0) * dt, "dy": y - b["y"] - b.get("vy", 0) * dt, "off": off, "at": now, "since": b["since"]}
+            tell = m and now - m["at"] < 20 and (not b or b["lost"] or b["off"] > 1.5 * off + 25) and now - self.sent.get(who, 0) > 3
+            if tell:
+                self.sent[who] = now
+        if tell:                    # they know less about where they are than you do
+            self.tell({"r": None, "e": [who, round(x, 4), round(y, 4), round(off)]})
 
     @staticmethod
     def best(m, seen=True):
@@ -364,7 +468,15 @@ class Team:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q"), "true": (old or {}).get("true"), "near": (old or {}).get("near"),
-                                   "c": c if isinstance(c := d.get("c"), str) and c in COLORS else None}
+                                   "o": (old or {}).get("o", 0), "c": c if isinstance(c := d.get("c"), str) and c in COLORS else None}
+                if "o" in d:
+                    o = d["o"]
+                    self.mates[who]["o"] = o = o and [int(number(o[0], 0, 1e9)), number(o[1], -1e6, 1e6), number(o[2], -1e6, 1e6), number(o[3], 0, 1e6)]
+                    self.squad.moved(who, o, p)
+                    for k in [self._check(k) for k in (d.get("j") or [])[:6]]:
+                        if (who, k[0]) not in self.squad.had:
+                            self.squad.had.append((who, k[0]))
+                            self._event(who, k[1:], time.time())
                 w = d.get("w")                          # comes along every few seconds
                 self.mates[who]["w"] = w if isinstance(w, str) and NAME.fullmatch(w) else (old or {}).get("w")
                 did = d.get("d")
@@ -384,6 +496,8 @@ class Team:
                     self.mates[who]["z"] = old["z"]
                 s = d.get("s")
                 hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
+                if (e := d.get("e")) and e[0] == self.me:           # seen on a teammate's compass: less exact than on their map
+                    hint = number(e[1], 80, 270), number(e[2], 80, 200), number(e[3], 0, 1e5)
                 r, again = d.get("r"), d.get("g")
                 u, self.mates[who]["u"] = d.get("u"), (old or {}).get("u")
                 if u is not None:
@@ -499,6 +613,6 @@ class Team:
     def view(self):
         with self.lock:
             now = time.time()
-            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "color": m.get("c"), "name": m.get("w"), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
+            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self._at(i, m), "placed": bool(m["p"]), "color": m.get("c"), "name": m.get("w"), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
             return {"on": bool(self.secret), "color": self.color(), "name": self.name(), "names": self.state.d.get("names"), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard(), "along": self.along()}

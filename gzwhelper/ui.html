@@ -335,6 +335,7 @@ main.side{--l:690px}aside{top:50%;bottom:auto;transform:translate(-14px,-50%);wi
 #way li.sel1 button{background:#ffffff1c}#way li.sel1 span{color:var(--text)}
 
 /* ---- the Route tab: every route is a picture of the real map with its way on it */
+.seg1.len1{grid-template-columns:repeat(4,1fr);margin:0 0 14px}
 #side .pick4{position:sticky;top:-16px;z-index:3;display:flex;margin:-16px -22px 16px;padding:12px 22px 0;background:#141719;border-bottom:1px solid var(--line)}
 .pick4 button{flex:1;display:grid;justify-items:center;gap:4px;padding:8px 2px 11px;color:var(--dim);font:600 15px/1.1 var(--head);white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-1px}.pick4 button:hover{color:var(--text)}.pick4 button[aria-pressed=true]{color:var(--text);border-color:var(--go)}.pick4 button[aria-pressed=true] svg{color:var(--go)}.pick4 em{font-style:normal;color:var(--dim);margin-left:5px}
 .hint1{color:var(--dim);font-size:14px;margin:0 0 12px}
@@ -502,7 +503,7 @@ let pickAt=-1e9;const pick=k=>{pickKey=k;pickAt=performance.now()},fresh=async()
 // The route you look at stays the one you look at, also when it is finished, until you pick another or are back home.
 const picked=()=>{const l=S.plan.stops,s=l.find(s=>stopKey(s)===pickKey&&!(s.over&&S.away))||l.find(s=>s.shared&&!s.over)||l.find(s=>s.held)||l[0],k=s?stopKey(s):null;if(s&&k!==pickKey){if(performance.now()-pickAt<5000)return s;pickKey=k}if(s&&(s.shared||s.held)&&load('pick',null)!==k)store('pick',k);return s};
 // The trip you pick stays yours: new quests join it or wait in another trip, they never swap it.
-async function takeTrip(s,start){if(!s.shared&&!s.held){const k=stopKey(s),ok=await tell('/pick',{i:S.plan.stops.findIndex(t=>stopKey(t)===k),region:s.region,go:!!start});pick(ok?(s.team?'shared':'held'):k);await fresh()}else{pick(stopKey(s));if(start){await tell('/trip',{do:'start'});await fresh()}}drawn='';render();frame('trip');if(start)say(onIt(picked())?GONE1:'That did not work. Try again.')}
+async function takeTrip(s,start){if(!s.shared&&!s.held){const k=stopKey(s),ok=await tell('/pick',{...whichTrip(s,S.plan.stops.findIndex(t=>stopKey(t)===k)),region:s.region,go:!!start});pick(ok?(s.team?'shared':'held'):k);await fresh()}else{pick(stopKey(s));if(start){await tell('/trip',{do:'start'});await fresh()}}drawn='';render();frame('trip');if(start)say(onIt(picked())?GONE1:'That did not work. Try again.')}
 const GONE1='You are on this trip now. Press Finish when you are done, Undo brings the old one back.';
 
 // ---------------------------------------------------------------- changing the route yourself
@@ -617,7 +618,7 @@ async function undoStop(){const q=ticked;ticked=null;await tell('/done',{...q.st
 function showNext(){const s=picked(),p=s&&(ahead(s)[0]||s.out);if(!p||mode==='follow'&&!moved)return;const near=S.position&&!S.guess?.flying&&gap(S.position,p)<40;free();glide(fitTo(near?[S.position,p]:[p],3.2))}
 // A trip begins and ends when you say so. In between nothing joins it without asking.
 const onIt=s=>!!(S.started&&s&&(s.shared||s.held));
-async function startTrip(s){if(!s.shared&&!s.held){const k=stopKey(s),ok=await tell('/pick',{i:S.plan.stops.findIndex(t=>stopKey(t)===k),region:s.region});if(!ok){said='That did not work. Try again.';drawn='';render();return}pick(s.team?'shared':'held')}
+async function startTrip(s){if(!s.shared&&!s.held){const k=stopKey(s),ok=await tell('/pick',{...whichTrip(s,S.plan.stops.findIndex(t=>stopKey(t)===k)),region:s.region});if(!ok){said='That did not work. Try again.';drawn='';render();return}pick(s.team?'shared':'held')}
   const ok=await tell('/trip',{do:'start'});await fresh();drawn='';render();frame('trip');say(ok?'Trip started. It stays like this until you change or finish it.':'That did not work. Try again.')}
 async function finishTrip(s){const n=s.over?0:ahead(s).length,ok=await tell('/trip',{do:'finish'});ticked=null;pickKey=null;editing=false;shut();await fresh();drawn='';render();frame('trip');say(ok?'Trip finished.'+(n?' '+n+(n===1?' stop was':' stops were')+' left, those quests stay open.':''):'That did not work. Try again.')}
 const tripBtn=(s,big)=>mode==='team'?null:onIt(s)?button('btn'+(big?' main':''),()=>finishTrip(s),svg('check',16),'Finish trip'):button('btn main',()=>startTrip(s),svg('route',16),'Start trip');
@@ -996,11 +997,18 @@ const facts=l=>el('div','facts1',...l.filter(Boolean).map(([i,t])=>el('span','',
 const flag1=(t,c)=>{const e=el('em','flag1',t);e.style.fontStyle='normal';if(c)e.style.setProperty('--c',c);return e};
 // The Route tab: your own way, or the routes that suit all of you.
 let routesOf='me',openRow=null;
+// How long a route you want: it stays like that for quests, loot runs and team routes, and never touches the route you are on.
+const LENS=[['any','Any','all lengths'],['short','Short','to 2.5 km'],['medium','Medium','2.5 to 5 km'],['long','Long','5 to 10 km']];
+let routeLen=load('routelen','any');const setLen=k=>{routeLen=k;store('routelen',k);openRow=peek=null;teamAt=0};
+const sizedOf=w=>(S.plan.sized||[]).filter(s=>s.for_===w&&s.size===routeLen),whichTrip=(s,i)=>s.size?{i:S.plan.sized.indexOf(s),sized:true}:{i};
+const lenName=()=>LENS.find(l=>l[0]===routeLen)[1].toLowerCase();
+function lenBar(){const d=el('div','seg1 len1',...LENS.map(([k,t,u])=>{const b=button('',()=>{setLen(k);drawn='';side();draw()},el('b','',t),el('small','',u));b.setAttribute('aria-pressed',routeLen===k);return b}));d.setAttribute('role','group');d.setAttribute('aria-label','How long a route');return d}
+const noLen=what=>empty('No '+lenName()+' '+what+' right now','Nothing you have fits that length. Try another one.');
 const isLoot=t=>S.tasks[t]?.status==='loot',isRun=s=>!!s&&tripIds(s).length>0&&tripIds(s).every(isLoot);
 const toRoutes=k=>{routesOf=k;openRow=peek=null;editing=false;drawn='';if(drawer&&tab==='trip'){side();$('side').scrollTop=0;draw()}else toDrawer('trip')};
 function routeTab(mine){if(editing)return mine;if(!S.team.on&&routesOf==='team')routesOf='me';const n=teamRoutes().length,here=S.team.mates.length;
   const sw=el('div','pick4',...[['me','Your route','route'],['quests','Quests','task'],['loot','Loot runs','chest'],...(S.team.on?[['team','Team','team']]:[])].map(([k,t,i])=>{const b=button('',()=>toRoutes(k),svg(i,24),el('span','',t,k==='team'&&n?el('em','',n):null));b.setAttribute('aria-pressed',routesOf===k);return b}));
-  return[sw,...(routesOf==='me'?mine:routesOf==='quests'?questRuns():routesOf==='loot'?lootRuns():n?suggested(8):[empty(here?'No route for all of you right now':'Your teammate is not connected',here?'None of your quests lie close to each other. A route shows up here as soon as there is one.':'Routes for both of you show up here as soon as their helper is open.')])]}
+  return[sw,...(routesOf==='me'?[]:[lenBar()]),...(routesOf==='me'?mine:routesOf==='quests'?questRuns():routesOf==='loot'?lootRuns():n?suggested(8):here&&routeLen!=='any'?[noLen('team route')]:[empty(here?'No route for all of you right now':'Your teammate is not connected',here?'None of your quests lie close to each other. A route shows up here as soon as there is one.':'Routes for both of you show up here as soon as their helper is open.')])]}
 // A list of routes: one you click opens right there and shows on the map. Your own stays until you press Go.
 // The best one, or the one you opened, is large. The others are a picture beside their facts.
 function rowsOf(l){const any=l.some(q=>!q.act&&stopKey(q.s)===openRow);return el('div','cards1',...l.map((q,i)=>{const k=stopKey(q.s),is=!q.act&&openRow===k,big=is||!any&&!i,rank=el('span','rank1',i+1),num=el('div','big1',q.far,el('small','',q.unit)),flag=q.flag?flag1(...q.flag):null,rest=q.rest.filter(Boolean);
@@ -1010,7 +1018,8 @@ function rowsOf(l){const any=l.some(q=>!q.act&&stopKey(q.s)===openRow);return el
     if(big)b.querySelector('.shot').style.height='196px';if(!q.act){b.setAttribute('aria-expanded',is);b.onmouseenter=()=>{peek=k;draw()};b.onmouseleave=()=>{peek=openRow;draw()}}
     return el('div','card1'+(big?'':' sm')+(is?' on':''),b,is?el('div','more2',...q.more().filter(Boolean)):null)}))}
 // Quests: the least walking for each quest first.
-function questRuns(){const km=o=>walkOf(o)/Math.max(1,tripIds(o).length),l=S.plan.stops.filter(o=>!o.team&&!o.over&&!isRun(o)).sort((a,b)=>!a.tasks.length-!b.tasks.length||km(a)-km(b));
+function questRuns(){const km=o=>walkOf(o)/Math.max(1,tripIds(o).length),any=routeLen==='any',l=(any?S.plan.stops.filter(o=>!o.team&&!o.over&&!isRun(o)):sizedOf('me')).sort((a,b)=>!a.tasks.length-!b.tasks.length||km(a)-km(b));
+  if(!l.length&&!any)return[noLen('quest trip')];
   if(!l.length)return[empty('No quest trips right now','Open Tasks in the game and scroll down once. Then the helper knows what you have.')];
   return[el('p','hint1','Least walking for each quest first. Your route stays until you press Go.'),rowsOf(l.map(s=>{const ids=tripIds(s),n=ids.length,mine=s===picked(),k=ahead(s).length;return{s,name:region(s.region),far:far(km(s)),unit:'per quest',flag:mine?['Your route now']:!s.tasks.length?['Accept first','#ffb81c']:s.shared?[kindName1(s)]:null,
     rest:[facts([['task',count1(n,'quest')],['map',count1(k,'stop')],['route',far(walkOf(s))]])],
@@ -1019,7 +1028,7 @@ function questRuns(){const km=o=>walkOf(o)/Math.max(1,tripIds(o).length),l=S.pla
 const STAKES={high:['High stakes','#ff6b61'],medium:['Medium stakes','#ffb81c'],low:['No danger known','#9aa3a6']};
 // Which doors a run may count on: the ones your keys open, none at all, or both. You choose, and it stays like that.
 const WAYS=[['mine','My keys','Every stop has a door one of your keys opens.'],['none','No keys','Nothing here needs a key.'],['mixed','Mixed','Open containers, plus the doors your keys open.']];
-const lootNow=()=>(S.plan.loot||[]).filter(s=>s.loot_run.way===lootWay);
+const lootLen=()=>(S.plan.loot||[]).filter(s=>(s.loot_run.size||'any')===routeLen),lootNow=()=>lootLen().filter(s=>s.loot_run.way===lootWay);
 let lootWay=load('lootway','none'),keyWord='';
 const hasKey=id=>S.have[L.key_guide[id].item]>0,myKeys=()=>Object.keys(L.key_guide).filter(hasKey).sort((a,b)=>L.key_guide[a].name.localeCompare(L.key_guide[b].name));
 const keyLoot=id=>{const k={};for(const i of L.key_guide[id].doors)for(const b of L.doors[i].boxes)if(b.top)k[b.kind]=(k[b.kind]||0)+b.n;return k};
@@ -1032,10 +1041,11 @@ function fillKeys(){const w=keyWord.trim().toLowerCase(),n=id=>Object.entries(ke
   if(!keyTicks.children.length)keyTicks.append(el('p','hint1','No key with that name.'))}
 keyFind.oninput=()=>{keyWord=keyFind.value;fillKeys()};
 function keyBox(){const m=myKeys();return drop1('mykeys','key','Your keys',m.length?count1(m.length,'key')+': '+few(m.map(k=>L.key_guide[k].name),2):'None known yet. Tick the ones you have',()=>{fillKeys();return[el('p','hint1','In the game, open your key holder and point at each key for a second. It is ticked by itself.'),keyFind,keyTicks]},!m.length)}
-function lootRuns(){const all1=S.plan.loot||[],n=w=>all1.filter(s=>s.loot_run.way===w).length,seg=el('div','seg1',...WAYS.map(([w,t])=>{const b=button('',()=>{lootWay=w;store('lootway',w);openRow=peek=null;side();draw()},el('b','',t),el('small','',count1(n(w),'run')));b.setAttribute('aria-pressed',lootWay===w);return b})),l=all1.filter(s=>s.loot_run.way===lootWay);
+function lootRuns(){const all1=lootLen(),n=w=>all1.filter(s=>s.loot_run.way===w).length,seg=el('div','seg1',...WAYS.map(([w,t])=>{const b=button('',()=>{lootWay=w;store('lootway',w);openRow=peek=null;side();draw()},el('b','',t),el('small','',count1(n(w),'run')));b.setAttribute('aria-pressed',lootWay===w);return b})),l=all1.filter(s=>s.loot_run.way===lootWay);
+  if(routeLen!=='any'&&!l.length&&(lootWay==='none'||myKeys().length))return[seg,keyBox(),noLen('loot run')];
   return[seg,keyBox(),...(l.length?[]:[myKeys().length||lootWay==='none'?empty('No run like this','None of your keys opens a door with top containers near a landing zone you can use. Try No keys.'):empty('Which keys do you have?','Tick them above and your runs show up here.')]),...(all1.length&&!l.length?[]:lootRows(all1,l))]}
 function lootRows(all1,l){if(!l.length)return[empty('No loot runs yet','Open your map in the game once, so the helper knows which landing zones you can use.')];
-  return[el('p','hint1',WAYS.find(w=>w[0]===lootWay)[2]+' Richest first. The numbers count containers, not what is in them now.'),rowsOf(l.map(s=>{const i=all1.indexOf(s),u=s.loot_run,[w,c]=STAKES[u.stakes],top=[...s.route].sort((a,b)=>S.tasks[b.tasks[0]].loot.worth-S.tasks[a.tasks[0]].loot.worth)[0];
+  return[el('p','hint1',WAYS.find(w=>w[0]===lootWay)[2]+' Richest first. The numbers count containers, not what is in them now.'),rowsOf(l.map(s=>{const i=S.plan.loot.indexOf(s),u=s.loot_run,[w,c]=STAKES[u.stakes],top=[...s.route].sort((a,b)=>S.tasks[b.tasks[0]].loot.worth-S.tasks[a.tasks[0]].loot.worth)[0];
     return{s,name:S.tasks[top.tasks[0]].name,small:region(s.region),far:u.n,unit:'top containers',flag:[w,c],rest:[kindsRow(u.kinds),facts([['map',count1(s.route.length,'place')],['route',far(walkOf(s))],...(u.use.length?[['key',count1(u.use.length,'key')]]:[])])],
     more:()=>[u.use.length?el('p','bring1',svg('key',18),el('span','','Bring ',el('b','',few(u.use.map(k=>L.key_guide[k].name),4)))):null,button('btn main wide',()=>takeLoot(i),svg('route',15),'Go on this loot run'),flyLine(s),
       ...u.why.map(y=>el('p','why1',svg('pvp',17),el('span','',y.text,el('strong','',y.regions.map(region).join(' and ')),'.'))),u.why.length?null:el('p','hint1','Nobody reported danger here. That does not make it safe.'),
@@ -1373,11 +1383,11 @@ const short1=(i,or)=>{const n=S.team.mates.find(m=>m.id===i)?.name||S.silent?.[i
 const whoWord=f=>f.me&&f.m.length?f.m.length>1?'For you and '+f.m.length+' teammates':'For both of you':f.me?'For you':f.m.length?'For '+(f.m.length>1?f.m.length+' teammates':nameOf(f.m[0])==='Teammate'?'your teammate':nameOf(f.m[0])):null;
 const teamWay=s=>!!s&&(s.team||s.shared||s.theirs?.length||s.then?.some(t=>t.theirs?.length))&&S.team.on&&ahead(s).some(p=>folkAt(s,p).m.length);
 const split=c=>c.length>1?'conic-gradient('+c.map((k,i)=>k+' '+i*360/c.length+'deg '+(i+1)*360/c.length+'deg').join(',')+')':c[0]||YOU,tint=(e,c)=>{e.classList.add('pc');e.style.setProperty('--pc',split(c));return e};
-const joined=()=>teamRoutes().findIndex(r=>r.kind==='join'),more1=r=>(r.extra>.5?far(r.extra)+' more walking than your trip alone':'no extra walking');
-const lookJoin=()=>{const i=joined();if(i<0)return;teamAt=i;frame('team')};
+const joined=()=>(S.plan.together?.routes||[]).findIndex(r=>r.kind==='join'),more1=r=>(r.extra>.5?far(r.extra)+' more walking than your trip alone':'no extra walking');
+const lookJoin=()=>{setLen('any');const i=joined();if(i<0)return;teamAt=i;frame('team')};
 const own1=t=>guess(t)||t.hand.length;
 const mateOn=t=>S.team.on?(S.whose||{})[t]||[]:[];
-const teamRoutes=()=>S.plan.together?.routes||[],onMap=()=>mode==='offer'?offer():mode==='team'?teamRoutes()[teamAt]||teamRoutes()[0]||null:picked();
+const teamRoutes=()=>routeLen==='any'?S.plan.together?.routes||[]:sizedOf('team'),onMap=()=>mode==='offer'?offer():mode==='team'?teamRoutes()[teamAt]||teamRoutes()[0]||null:picked();
 // A route a teammate sent: a bar asks, Look shows it beside yours, and only Accept puts it in place of yours.
 let offerId=null;const teamMode=()=>mode==='team'||mode==='offer',offers=()=>S.plan.offers||[],offer=()=>offers().find(o=>o.id===offerId)||null;
 const offerFrom=o=>{const l=S.team.mates,m=l.find(m=>m.id===o.who);return m&&(m.name||l.length>1)?mateName(m,l):l.length>1?'A teammate':'Your teammate'};
@@ -1409,7 +1419,7 @@ function openTeam(){
       el('div','acts',button('btn main',()=>takeTeam(i,false),svg('route',15),'Go on this route'),button('btn',()=>takeTeam(i,true),svg('share',15),'Go, and send to teammate')))}
   teamCard=true;c.scrollTop=top}
 async function takeTeam(i,send){const s=teamRoutes()[i];if(!s)return;
-  if(!await tell('/pick',{i,region:s.region,together:true,go:true})){say('That route just changed. Look again and pick it once more.');await fresh();return}
+  if(!await tell('/pick',{...whichTrip(s,i),region:s.region,together:true,go:true})){say('That route just changed. Look again and pick it once more.');await fresh();return}
   pick('shared');teamAt=0;await fresh();shut();tab='trip';let sent=null;
   if(send){const k=S.plan.stops.findIndex(t=>t.shared);sent=k<0?null:await tell('/share',{i:k,region:S.plan.stops[k].region})}
   drawn='';render();frame('trip');say(!send?GONE1:!sent?'This is your route now, but sending it did not work. Use Share route.':sent.sent?'You are on this trip now. Once your teammate accepts it, what one of you changes goes to both.':'This is your route now. It is copied too, paste it to your teammate.')}
@@ -1533,7 +1543,7 @@ function draw0(){
     {const run=[now,...lootNow().filter(o=>peek===stopKey(o))].filter(isRun).at(-1);if(run&&!finding)for(const l of L.top_loot){if((!quiet||near)&&on[l.kind])continue;const by=run.route.find(r=>gap(r,l)<=1.05);if(!by)continue;const p=at(l);if(!inside(p))continue;const k='c'+l.x+l.y+l.box,c=colour[l.kind];cx.globalAlpha=by.been?.4:1;if(px>75||lit(k))badge(p[0],p[1],lit(k)?12:9.5,c,l.kind,{});else{disc(p[0],p[1],px>35?4.5:3,'#0c0e0f');disc(p[0],p[1],px>35?3.5:2.2,c)}
       if(l.lock!=null&&px>75){disc(p[0]+8,p[1]-8,5.5,'#0c0e0f');disc(p[0]+8,p[1]-8,4,'#ffc774')}cx.globalAlpha=1;hits.push({k,x:p[0],y:p[1],r:px>75?11:6,tip:[l.box,l.lock!=null?'Likely behind a locked door: '+keyNames(l.lock):by.been?'You have been here':'On your loot run'],act:()=>l.lock!=null?openDoor(l.lock):go(l,5)})}}
     // Your other trips: a thin line each, with the number they have in the list. Click one to take it.
-    if(!finding&&!routeOff)(off?[picked()].filter(Boolean):tm?teamRoutes():[...S.plan.stops,...lootNow().filter(o=>peek===stopKey(o))]).forEach((o,i)=>{const hot=!tm&&peek===stopKey(o);if(o===now||tm&&now.kind==='join'||!hot&&!['all','mine','team','offer'].includes(mode))return;const way=[...(o.walk?[]:[o.lz]),...o.route.filter(r=>!r.been||o.over),o.out].map(at);
+    if(!finding&&!routeOff)(off?[picked()].filter(Boolean):tm?teamRoutes():[...S.plan.stops,...[...lootNow(),...sizedOf('me')].filter(o=>peek===stopKey(o))]).forEach((o,i)=>{const hot=!tm&&peek===stopKey(o);if(o===now||tm&&now.kind==='join'||!hot&&!['all','mine','team','offer'].includes(mode))return;const way=[...(o.walk?[]:[o.lz]),...o.route.filter(r=>!r.been||o.over),o.out].map(at);
       cx.beginPath();way.forEach((p,j)=>j?cx.lineTo(...p):cx.moveTo(...p));cx.lineJoin='round';cx.lineWidth=hot?6:4;cx.strokeStyle='#000a';cx.stroke();cx.lineWidth=hot?3.5:1.8;cx.strokeStyle=hot?'#ffffff':off?'#ffb81c':tm?'#4db8ffb0':'#c3c9bbb0';cx.setLineDash(hot?[]:[6,5]);cx.stroke();cx.setLineDash([]);
       const p=way[o.walk?0:1]||way[0];if(!hot&&!inside(p))return;if(off){labels.push({t:'Your route now',x:p[0],y:p[1],rx:10,ry:10,c:'#ffffff',f:'600 14px Bahnschrift',pr:-1});return}const y=p[1]-20;if(!hot){shadow(1);disc(p[0],y,hot?15:12,'#0c0e0b');shadow(0);disc(p[0],y,hot?13:10.5,hot?'#fff':tm?'#4db8ff':'#c3c9bb');cx.fillStyle='#12140e';cx.font='700 '+(hot?15:13)+'px Bahnschrift';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(i+1,p[0],y+.5);cx.textAlign='left';cx.textBaseline='alphabetic';
       hits.push({k:'t'+i,x:p[0],y,r:15,tip:[(tm?'Team route ':'Trip ')+(i+1)+' to '+region(o.region),'Click to see it'],act:()=>{if(tm){teamAt=i;frame('team')}else openTrip(o)}})}if(hot){for(const z of o.walk||o.lz.name===o.out.name?[o.out]:[o.lz,o.out]){const q=at(z);if(inside(q)){badge(q[0],q[1],13,'#ffe838','lz',{square:1,edge:'#fff'});labels.push({t:z.name,x:q[0],y:q[1],rx:17,ry:16,c:'#fff6a8',f:'600 14px Bahnschrift',pr:-2})}}
@@ -1550,7 +1560,7 @@ function draw0(){
     if(!tm)for(const[id,t]of Object.entries(S.tasks)){if(t.status!=='active'&&!mateOn(id).length)continue;const own=spotsOf(t).filter(g=>g.x!=null),about=!own.length&&t.about&&!onWay.has(id),c0=S.position||now?.lz||own[0]||t.about;
       const l=(own.length?own:about?[t.about]:[]).flatMap(g=>{const o=own.length&&!guess(t)?openFor(id,g):{me:meHas(id),m:mateOn(id)},on=r=>r.tasks.includes(id)&&gap(r,g)<.8;if(way.some(r=>!r.been&&on(r)))return[];if(way.some(r=>r.been&&on(r)))o.me=false;if(onWay.has(id)&&quiet&&!way.some(r=>r.been&&on(r)))return[];return o.me||o.m.length?[{g,id,t,rough:!own.length||guess(t),...o}]:[]});
       if(l.length){l.reduce((a,q)=>gap(c0,q.g)<gap(c0,a.g)?q:a).best=true;dots.push(...l)}}
-    const seen1=peek&&[...S.plan.stops,...lootNow()].find(o=>stopKey(o)===peek),heap=[];for(const d of dots){const p=at(d.g);if(!inside(p)||seen1?.route.some(q=>gap(q,d.g)<.8))continue;const h=heap.find(h=>Math.hypot(h.p[0]-p[0],h.p[1]-p[1])<15);if(h)h.l.push(d);else heap.push({p,l:[d]})}
+    const seen1=peek&&[...S.plan.stops,...lootNow(),...sizedOf('me')].find(o=>stopKey(o)===peek),heap=[];for(const d of dots){const p=at(d.g);if(!inside(p)||seen1?.route.some(q=>gap(q,d.g)<.8))continue;const h=heap.find(h=>Math.hypot(h.p[0]-p[0],h.p[1]-p[1])<15);if(h)h.l.push(d);else heap.push({p,l:[d]})}
     for(const{p,l}of heap){const ids=[...new Set(l.map(d=>d.id))],me=l.some(d=>d.me),mo=[...new Set(l.flatMap(d=>d.m))],cols=S.team.on?[...(me?[YOU]:[]),...mo.map(mateCol)]:['#d5dad6'],k='q'+ids[0]+cell(l[0].g),r=lit(k)?10:ids.length>1?8.5:7,rough=l.every(d=>d.rough),d0=l.find(d=>d.best)||l[0];
       shadow(1);disc(p[0],p[1],r+1.5,'#0c0e0f');shadow(0);cols.forEach((c,i)=>{cx.beginPath();cx.moveTo(p[0],p[1]);cx.arc(p[0],p[1],r,-Math.PI/2+i*2*Math.PI/cols.length,-Math.PI/2+(i+1)*2*Math.PI/cols.length);cx.closePath();cx.fillStyle=c;cx.fill()});if(rough)disc(p[0],p[1],r-2.5,'#16191b');
       if(ids.length>1){cx.font='700 11px Bahnschrift';cx.textAlign='center';cx.textBaseline='middle';cx.fillStyle=rough?'#fff':'#0b1012';cx.fillText(ids.length,p[0],p[1]+.5);cx.textAlign='left';cx.textBaseline='alphabetic'}
