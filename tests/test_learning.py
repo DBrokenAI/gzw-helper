@@ -382,7 +382,7 @@ def test_your_trip_keeps_its_order_while_a_teammate_is_not_heard(tmp_path):
     h.state.see_tasks({t: "active" for t in mine} | {t: "done" for t in theirs[:1]})
     h.state.d["asked"] = {"add": {t: "mate" for t in theirs}, "no": {}}
     def hear(h, q):
-        h.team.secret, h.team.mates = "x", {"a" * 12: {"n": 1, "at": app.time.time(), "p": None, "d": [], "q": q}} if q is not None else {}
+        h.team.secret, h.team.mates = "x", {"a" * 12: {"n": 1, "at": app.time.time(), "p": None, "d": [], "q": None if q == "not told" else q}} if q is not None else {}
     way = lambda h: [(p["x"], p["y"]) for p in next(s for s in h.view()["plan"]["stops"] if s.get("held"))["route"] if not p["been"]]
     hear(h, {t: "active" for t in theirs})
     h.view()
@@ -401,6 +401,29 @@ def test_your_trip_keeps_its_order_while_a_teammate_is_not_heard(tmp_path):
     (tmp_path / "t.json").write_text(js.dumps(h.state.d | {"team": None}), "utf8")
     again = app.Helper(state_path=tmp_path / "t.json")                  # the helper is started again
     again.details.want = lambda ids: None
-    for q in (None, {}, {t: "active" for t in theirs}):
+    for q in (None, "not told", {t: "active" for t in theirs}):
         hear(again, q)
         assert way(again) == way(again) == want
+
+
+def test_it_stays_clear_whose_quest_it_is_when_a_line_drops(tmp_path):
+    from gzwhelper import app
+    h, a, t, u = app.Helper(state_path=tmp_path / "s.json"), "a" * 12, "atrocity-probe", "true-grit"
+    h.details.want = lambda ids: None
+    def hear(**m):
+        h.team.secret, h.team.mates = "x", {a: {"n": 1, "at": app.time.time(), "p": None, "c": "pink"} | m} if m else {}
+        return h.view()
+    v = hear(q={t: "active", u: "active"}, d=[t + "@1.00,2.00"])
+    assert v["whose"] == {t: [a], u: [a]} and v["did"] == {a: [t + "@1.00,2.00"]}
+    v = hear()                                                          # gone for a moment: still theirs, never yours
+    assert v["whose"] == {t: [a], u: [a]} and v["did"] == {a: [t + "@1.00,2.00"]} and v["quests"] and v["silent"][a]["color"] == "pink"
+    v = hear(q=None, d=None)                                            # back, but has not told its quests yet
+    assert v["whose"] == {t: [a], u: [a]}
+    h.state.d["heard"][a]["at"] -= 3600
+    v = hear()                                                          # an hour later: the stops of your trip stay theirs, the rest is off the map
+    assert v["whose"] == {t: [a], u: [a]} and not v["quests"]
+    assert hear(q={u: "active"}, d=[])["whose"] == {u: [a]}             # finished one
+    assert hear(q={}, d=[])["whose"] == {}                              # none left is an answer too
+    hear(q={u: "active"}, d=[])
+    h.team.secret, h.team.mates = None, {}                              # you left the team
+    assert h.view()["whose"] == {}

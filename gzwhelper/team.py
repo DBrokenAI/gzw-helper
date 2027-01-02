@@ -297,7 +297,7 @@ class Team:
                 if q is not None:
                     a, b = ([t for t in x[:60] if isinstance(t, str) and t in self.guide["tasks"]] for x in q)
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
-                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q") or {}, "true": (old or {}).get("true"),
+                self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q"), "true": (old or {}).get("true"),
                                    "c": c if isinstance(c := d.get("c"), str) and c in COLORS else None}
                 did = d.get("d")
                 self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d")
@@ -352,9 +352,19 @@ class Team:
             return [dict(m["q"]) for m in self.mates.values() if time.time() - m["at"] < GONE and m.get("q")]
 
     def lists(self):
-        """The open quests of each teammate who is here, by who it is: {teammate: {quest: status}}."""
+        """The open quests of each teammate who is here and told them, by who it is: {teammate: {quest: status}}. None left is an answer too."""
         with self.lock:
-            return {i: dict(m["q"]) for i, m in sorted(self.mates.items()) if time.time() - m["at"] < GONE and m.get("q")}
+            return {i: dict(m["q"]) for i, m in sorted(self.mates.items()) if time.time() - m["at"] < GONE and m.get("q") is not None}
+
+    def told_done(self):
+        """{teammate: the places where their own quests are done}, of those who are here and told it."""
+        with self.lock:
+            return {i: list(m["d"]) for i, m in self.mates.items() if time.time() - m["at"] < GONE and m.get("d") is not None}
+
+    def painted(self):
+        """{teammate: the color they picked, or None}, of those who are here."""
+        with self.lock:
+            return {i: m.get("c") for i, m in self.mates.items() if time.time() - m["at"] < GONE}
 
     def trips(self):
         """The trip each teammate who is here is on: {teammate: route}."""

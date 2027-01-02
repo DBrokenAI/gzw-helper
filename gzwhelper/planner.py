@@ -6,6 +6,7 @@ from statistics import median
 
 import numpy as np
 
+from . import lootrun
 from .hideout import cheapest
 from .pvp import REPORTED
 
@@ -227,7 +228,8 @@ def in_order(order, length=None):
 
 class Planner:
     def __init__(self, guide):
-        self.g = guide
+        self.loots = lootrun.places(guide)
+        self.g = dict(guide, tasks={**guide["tasks"], **self.loots})         # a loot place is a stop like any other, but no quest
         pts = defaultdict(list)
         for t in guide["tasks"].values():
             for s in t["spots"]:
@@ -262,6 +264,10 @@ class Planner:
                 for t in own or (ids if len({guide["tasks"][t]["region"] for t in ids}) == 1 else []):
                     self.task_keys.setdefault(t, []).append(kid)
         self.key_names = sorted(((k["name"].lower(), kid) for kid, k in guide["keys"].items()), key=lambda x: -len(x[0]))
+
+    def keys_of(self, tid):
+        """The keys of a quest, or of the locked rooms at a loot place."""
+        return self.loots[tid]["loot"]["keys"] if tid in self.loots else self.task_keys.get(tid, [])
 
     def learn(self, places, team=()):
         """Landing zones you have unlocked show on your map. One that should have
@@ -893,7 +899,7 @@ class Planner:
 
     def shared(self, r, tasks, pos=None, details={}, outposts={}, been=(), fights=()):
         """A teammate's route, in their order, looking like any other trip."""
-        goals = []
+        goals, tasks = [], {**tasks, **{t: "active" for p in r["stops"] for t in p["tasks"] if t in self.loots}}
         for p in r["stops"]:
             for t in p["tasks"]:
                 near = [g for g in self._goals(t, details.get(t), pos) if dist(g, p) < .8]
@@ -918,6 +924,10 @@ class Planner:
         first = (left or past)[0]
         return trip | {"region": r["region"], "then": [], "score": 0, "shared": True, "own": bool(r.get("own")), "over": not left, "walk": walk, "leave": None, "unlock": None, "back": back,
                        "route": left + past, "lz": dict(lz, cells=first["cells"], way=first["way"]), "out": dict(out, cells=round(dist(last, out), 1), way=way(last, out))}
+
+    def loot_runs(self, pos=None, outposts={}, fights=()):
+        """The best loot runs from the landing zones you can use, as trips to look at and take."""
+        return [dict(self.shared(r, {}, pos, {}, outposts, (), fights), shared=False, loot_run=r["run"]) for r in lootrun.runs(self.loots, self.usable(), pos, outposts, fights)]
 
     def _back(self, points, outposts, now, starts, detour):
         """Where you come back to if you die on this trip. An outpost you hold is a
@@ -966,7 +976,7 @@ class Planner:
                              "cells": round(dist(s, v[0]), 1)} for k, v in groups.items()),
                            key=lambda b: (order.index(b["kind"]), b["cells"]))[:6]
         text = " ".join(" ".join([self.g["tasks"][t]["summary"]] + self.g["tasks"][t]["goals"]) for t in both).lower()
-        s["keys"] = list(dict.fromkeys([k for n, k in self.key_names if n in text] + [k for t in s["tasks"] + s["pick_up"] for k in self.task_keys.get(t, ())]))
+        s["keys"] = list(dict.fromkeys([k for n, k in self.key_names if n in text] + [k for t in s["tasks"] + s["pick_up"] for k in self.keys_of(t)]))
         s["bring"] = sorted({i for t in both for i in self.g["tasks"][t]["items"]})
         near, count = np.flatnonzero(np.hypot(self._spots[:, 0] - x, self._spots[:, 1] - y) <= LOOT_NEAR), {}
         for i in near:
