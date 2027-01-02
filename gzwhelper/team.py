@@ -73,6 +73,7 @@ class Team:
         self.moved = lambda who, n, by, route, done: None       # a teammate changed the route you are on together
         self.state, self.guide, self.place, self.relays, self.link = state, guide, place, relays, link
         self.lock, self.links, self.mates, self.route, self.last = threading.RLock(), [], {}, None, 0
+        self.again = None               # changes when you send the same route once more
         self.secret, self.me, self.path, self.v = None, "", [], (0, 0)
         self.sent = {}
         self.offers = {}                # {teammate: a route they sent that you have not answered}. Yours never changes by itself.
@@ -200,7 +201,7 @@ class Team:
             if not self.secret:
                 return
             self.last = max(self.last + 1, time.time_ns() // 1_000_000)
-            raw = json.dumps({"i": self.me, "n": self.last, "p": p or None, "r": self.route, "c": self.color()} | (extra or {}), separators=(",", ":")).encode()
+            raw = json.dumps({"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | (extra or {}), separators=(",", ":")).encode()
             nonce = secrets.token_bytes(12)
             raw, links = nonce + self.box.encrypt(nonce, raw, self.topic.encode()), list(self.links)
         for x in links:
@@ -278,8 +279,10 @@ class Team:
             return [i for i, m in sorted(self.mates.items()) if k and m.get("u") and m["u"][0] == k["id"] and time.time() - m["u"][1] < 30 and time.time() - m["at"] < GONE]
 
     def send_route(self, code, rid=None):
-        """Goes along with every message from now on, so a teammate who joins later gets it too."""
+        """Goes along with every message from now on, so a teammate who joins later gets it too.
+        rid: the route you share already, sent once more: asks again who declined it or is off it by now."""
         with self.lock:
+            self.again = secrets.token_hex(4) if rid else None
             self.route = [rid or secrets.token_hex(4), code]
             fresh = any(time.time() - m["at"] < 20 for m in self.mates.values())
         if self.secret:
@@ -359,7 +362,7 @@ class Team:
                     self.mates[who]["z"] = old["z"]
                 s = d.get("s")
                 hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
-                r = d.get("r")
+                r, again = d.get("r"), d.get("g")
                 u, self.mates[who]["u"] = d.get("u"), (old or {}).get("u")
                 if u is not None:
                     k, n1, by, text, did1 = u
@@ -377,13 +380,20 @@ class Team:
             if route:
                 self.moved(who, u[1], u[2], route, u[4])
         if r:
-            self._route(who, r)
+            self._route(who, r, again)
 
-    def _route(self, who, r):
+    def _route(self, who, r, again=None):
         """A route a teammate sent is only an offer: your own stays until you accept it. Asked once, also when it is sent again."""
         if not (isinstance(r, list) and len(r) == 2 and all(isinstance(x, str) for x in r)) or not re.fullmatch(r"[0-9a-f]{8}", r[0]):
             return
-        if r[0] in self.state.d.get("answered", {}) or r[0] == self.state.d.get("shared_id") or self.offers.get(who, {}).get("code") == r:
+        d = self.state.d
+        if r[0] in d.get("answered", {}) and (d.get("link") or {}).get("id") != r[0] and isinstance(again, str) and re.fullmatch(r"[0-9a-f]{8}", again) and d.get("again", {}).get(r[0]) != again:
+            with self.state.lock:           # they ask once more, so your old answer no longer counts. Each time only once
+                d["again"] = dict([*((k, v) for k, v in d.get("again", {}).items() if k != r[0]), (r[0], again)][-20:])
+                d["answered"] = {k: v for k, v in d["answered"].items() if k != r[0]}
+            self.state.save()
+            self.tell({"r": None, "a": self.answers()})
+        if r[0] in d.get("answered", {}) or r[0] == self.state.d.get("shared_id") or self.offers.get(who, {}).get("code") == r:
             return
         route = share.unpack(r[1], self.guide)
         if route:

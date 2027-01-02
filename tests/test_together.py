@@ -37,6 +37,7 @@ def duo(tmp_path):
     i = next(i for i, s in enumerate(a.plan["stops"]) if len(s["route"]) > 2)
     a.choose(i, a.plan["stops"][i]["region"], go=True)
     a.view()
+    a.air = air
     yield a, b
     a.team.leave(), b.team.leave()
 
@@ -146,3 +147,72 @@ def test_after_leaving_the_team_your_route_still_works(duo):
     r, was = shown(a)["route"], XY(b)
     a.change({"kind": "shared", "do": "skip", "x": r[0]["x"], "y": r[0]["y"]})
     assert len(XY(a)) == len(r) - 1 and XY(b) == was
+
+
+def third(a, tmp_path):
+    """Someone joins when two of you are on the route already."""
+    (tmp_path / "c").mkdir()
+    c = app.Helper(state_path=tmp_path / "c" / "s.json")
+    c.details.want = lambda ids: None
+    c.team = Team(c.state, c.planner.g, spot(151, 140), [("one", 1)], a.air.link, quests=c.open_quests, zones=c.open_zones, trip=c.going)
+    c.team.moved = c.moved
+    c.state.see_tasks({t: "active" for t in list(a.open_quests())[3:9]})
+    c.team.join(a.team.invite())
+    c.team.stop.set()
+    c.team.tell(), a.team.tell()
+    c.view()
+    return c
+
+
+def answer(h, yes):
+    o, = h.team.offers.values()
+    h.offered(o["id"], yes)
+
+
+def test_three_of_you_on_one_route(duo, tmp_path):
+    a, b = duo
+    joined(a, b)
+    c = third(a, tmp_path)
+    answer(c, True)
+    a.team.tell_link(), b.team.tell_link()
+    assert XY(a) == XY(b) == XY(c) and [len(h.team.along()) for h in (a, b, c)] == [2, 2, 2]
+    for h in (c, b, a):
+        r = shown(h)["route"]
+        h.change({"kind": "shared", "do": "order", "stops": [[p["x"], p["y"]] for p in r[1:] + r[:1]]})
+        assert XY(a) == XY(b) == XY(c)
+    n, r = len(XY(a)), shown(c)["route"]
+    c.change({"kind": "shared", "do": "skip", "x": r[0]["x"], "y": r[0]["y"]})
+    assert XY(a) == XY(b) == XY(c) and len(XY(a)) == n - 1
+    b.undo()
+    assert XY(a) == XY(b) == XY(c) and len(XY(a)) == n
+    c.team.leave()
+
+
+def test_sent_again_reaches_who_declined_and_who_had_finished(duo, tmp_path):
+    a, b = duo
+    joined(a, b)
+    c = third(a, tmp_path)
+    answer(c, False)
+    a.team.tell(), a.team.tell()
+    assert not c.team.offers and a.team.heard() == {"yes": 1, "no": 1, "wait": 0}       # a no is a no
+    a.send(shown(a))
+    assert len(c.team.offers) == 1 and not b.team.offers and a.team.heard() == {"yes": 1, "no": 0, "wait": 1}
+    answer(c, False)
+    a.team.tell()
+    assert not c.team.offers                                # asked once for each time it is sent
+    a.send(shown(a))
+    answer(c, True)
+    a.team.tell_link()
+    assert XY(a) == XY(b) == XY(c)
+    c.trip_do("finish")
+    a.team.tell()
+    assert not c.team.offers
+    r = shown(a)["route"]
+    a.change({"kind": "shared", "do": "skip", "x": r[0]["x"], "y": r[0]["y"]})
+    a.send(shown(a))
+    answer(c, True)
+    a.team.tell_link()
+    assert XY(a) == XY(b) == XY(c) and len(XY(c)) == len(r) - 1         # the route as it is now
+    a.team.tell(), b.team.tell(), c.team.tell()
+    assert not (a.team.offers or b.team.offers or c.team.offers)
+    c.team.leave()
