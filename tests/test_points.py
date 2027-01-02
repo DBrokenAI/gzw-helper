@@ -73,3 +73,31 @@ def test_vendors_and_cut_names_are_no_outposts(tmp_path):
         s.see_outposts({"Winchester": [188.7, 147.4, "enemy", 0]}, t)
     s.see_outposts({"Chester": [188.8, 147.5, "enemy", 0]}, 6)
     assert set(s.d["outposts"]) == {"Winchester", "Gladius"} and not s.d["maybe"]
+
+
+def test_a_misread_letter_is_no_second_outpost(tmp_path):
+    s = State(tmp_path / "s.json")
+    for t in range(1, 6):
+        s.see_outposts({"Gladiator": [148.3, 135.5, "yours", 0]}, t)
+    for t in (6, 7, 8):
+        s.see_outposts({"Gladiatof": [148.29, 135.55, "yours", 0]}, t)
+    s.see_outposts({"Lancer": [146.4, 164.6, "neutral", 0], "Atlas": [141.5, 158.7, "yours", 0]}, 9)
+    s.see_outposts({"Lancer": [146.4, 164.6, "neutral", 0], "Atlas": [141.5, 158.7, "yours", 0]}, 10)
+    assert set(s.d["outposts"]) == {"Gladiator", "Lancer", "Atlas"}
+
+
+def test_each_base_camp_lies_by_its_own_factions_town():
+    import json
+    from gzwhelper import match
+    towns = json.loads((Path(__file__).resolve().parent.parent / "data/guide.json").read_text("utf8"))["regions"]
+    for f, (_, x, y) in match.BASES.items():
+        assert match.own_base([x, y], f, towns)
+
+
+def test_the_circle_around_an_enemy_base_is_no_fight(tmp_path):
+    s = State(tmp_path / "s.json")
+    assert s.see_fights([(207.8, 172.3, 1.5), (172.5, 108.6, 1.4)], 1000) == 0 and not s.d["fights"]
+    assert s.see_fights([(207.8, 169.0, 1.5), (172.5, 112, 1.4)], 1000) == 2       # one close by still counts
+    s.d["fights"].append({"x": 207.8, "y": 172.3, "r": 1.5, "first": 1, "last": 1, "mine": False})
+    s.save()
+    assert len(State(tmp_path / "s.json").d["fights"]) == 2         # and what an older version noted is gone

@@ -196,7 +196,7 @@ def test_dots_moving_on_an_open_map_do_not_start_a_full_reading(tmp_path):
     n, now = [], [1000.]
     w.read = lambda tab, frame, at: n.append(at)
     w._scale, w.ocr = {"ax": 1}, object()
-    for f in ("fights", "pinned", "steps_on_map", "map_lists", "squad", "strolled", "company_on_map", "opened"):
+    for f in ("fights", "pinned", "steps_on_map", "map_lists", "squad", "strolled", "company_on_map", "opened", "named"):
         setattr(w, f, lambda *a, **k: None)
     import gzwhelper.watcher as W
     shown = [a]

@@ -4,7 +4,7 @@ Both computers call out to free public message relays, so no router needs
 changing. The invite code holds a random secret. It makes the key every message
 is locked with and the name of the channel, so a relay only ever passes on
 scrambled bytes. Nothing is sent unless you start or join a team, and then only
-your place on the map, the names of your open quests and unlocked landing zones, and the routes you share."""
+your name in the game, your place on the map, the names of your open quests and unlocked landing zones, and the routes you share."""
 import base64
 import hashlib
 import json
@@ -16,6 +16,7 @@ import uuid
 from math import hypot
 
 from . import share
+from .readers import NAME
 
 INVITE = re.compile(r"GZWT1\.([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])")
 RELAYS = [("broker.emqx.io", 8084), ("test.mosquitto.org", 8081)]
@@ -170,6 +171,25 @@ class Team:
         c = self.state.d.get("color")
         return c if c in COLORS else None
 
+    def name(self):
+        """What your team calls you: your account's name in the game, your operator's, or what you typed. None: not seen yet."""
+        d = self.state.d
+        pick, names = d.get("called"), d.get("names") or {}
+        return pick["own"] if isinstance(pick, dict) else names.get(pick or "account")
+
+    def call(self, pick):
+        """You choose what your team calls you: "account", "operator" or {"own": a name}."""
+        if isinstance(pick, dict):
+            pick = {"own": " ".join(str(pick["own"]).split())}
+            if not NAME.fullmatch(pick["own"]):
+                raise ValueError
+        elif pick not in ("account", "operator"):
+            raise ValueError
+        with self.state.lock:
+            self.state.d["called"] = pick
+        self.state.save()
+        self.tell()
+
     def paint(self, color):
         """You pick a color: your team sees you in it right away. None: back to the usual ones."""
         if color is not None and color not in COLORS:
@@ -201,7 +221,7 @@ class Team:
             if not self.secret:
                 return
             self.last = max(self.last + 1, time.time_ns() // 1_000_000)
-            raw = json.dumps({"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | (extra or {}), separators=(",", ":")).encode()
+            raw = json.dumps({"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | ({"w": self.name()} if extra is None else extra), separators=(",", ":")).encode()
             nonce = secrets.token_bytes(12)
             raw, links = nonce + self.box.encrypt(nonce, raw, self.topic.encode()), list(self.links)
         for x in links:
@@ -345,6 +365,8 @@ class Team:
                     q = {**dict.fromkeys(b, "available"), **dict.fromkeys(a, "active")}
                 self.mates[who] = {"n": n, "at": time.time(), "p": p, "q": q if q is not None else (old or {}).get("q"), "true": (old or {}).get("true"), "near": (old or {}).get("near"),
                                    "c": c if isinstance(c := d.get("c"), str) and c in COLORS else None}
+                w = d.get("w")                          # comes along every few seconds
+                self.mates[who]["w"] = w if isinstance(w, str) and NAME.fullmatch(w) else (old or {}).get("w")
                 did = d.get("d")
                 self.mates[who]["d"] = [k for k in did[:60] if isinstance(k, str) and k.split("@")[0] in self.guide["tasks"]] if isinstance(did, list) else (old or {}).get("d")
                 # The trip they are on, to put it together with yours. It comes along with their quests.
@@ -431,6 +453,11 @@ class Team:
         with self.lock:
             return {i: m.get("c") for i, m in self.mates.items() if time.time() - m["at"] < GONE}
 
+    def called(self):
+        """{teammate: their name in the game, or None}, of those who are here."""
+        with self.lock:
+            return {i: m.get("w") for i, m in self.mates.items() if time.time() - m["at"] < GONE}
+
     def trips(self):
         """The trip each teammate who is here is on: {teammate: route}."""
         with self.lock:
@@ -472,6 +499,6 @@ class Team:
     def view(self):
         with self.lock:
             now = time.time()
-            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "color": m.get("c"), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
+            mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self.best(m), "placed": bool(m["p"]), "color": m.get("c"), "name": m.get("w"), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
-            return {"on": bool(self.secret), "color": self.color(), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard(), "along": self.along()}
+            return {"on": bool(self.secret), "color": self.color(), "name": self.name(), "names": self.state.d.get("names"), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard(), "along": self.along()}

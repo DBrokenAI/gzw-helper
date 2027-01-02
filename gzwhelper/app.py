@@ -13,7 +13,7 @@ from math import hypot
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import bring, progress, build_data, capture, codes, learn, live, questmap, share, wiki
+from . import bring, progress, build_data, capture, codes, learn, live, match, questmap, share, wiki
 from .corrections import correct
 from .readers import is_outpost
 from .team import Team
@@ -35,7 +35,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.25"
+VERSION = "1.26"
 
 
 class Helper:
@@ -133,7 +133,7 @@ class Helper:
     def layers(self):
         """The parts of the map that never change while the helper runs."""
         g = self.guide
-        return {k: g[k] for k in ("lz", "regions", "top_loot", "hotspots", "doors", "key_guide", "photos")} | {"howto": HOWTO.view()} | codes.view() | {"align": self.align, "pvp": REPORTED, "show3d": SHOW_3D,
+        return {k: g[k] for k in ("lz", "regions", "top_loot", "hotspots", "doors", "key_guide", "photos")} | {"howto": HOWTO.view()} | codes.view() | {"bases": [{"name": n, "x": x, "y": y} for n, x, y in match.BASES.values()], "align": self.align, "pvp": REPORTED, "show3d": SHOW_3D,
             "sites": [dict(s, ready=s["ready"] and SHOW_3D) for s in self.towns.list() if SHOW_3D or not s["model"]]}
 
     def view(self):
@@ -523,8 +523,8 @@ class Helper:
         now, here = time.time(), self.team.lists()
         with self.state.lock:
             last = self.state.d.setdefault("heard", {})
-            did, ink = self.team.told_done(), self.team.painted()
-            last.update({i: {"at": now, "q": q, "d": did.get(i, last.get(i, {}).get("d") or []), "c": ink.get(i)} for i, q in here.items()})
+            did, ink, names = self.team.told_done(), self.team.painted(), self.team.called()
+            last.update({i: {"at": now, "q": q, "d": did.get(i, last.get(i, {}).get("d") or []), "c": ink.get(i), "n": names.get(i) or last.get(i, {}).get("n")} for i, q in here.items()})
             for i in [i for i, m in last.items() if not self.team.secret and i not in here or now - m["at"] > 4 * 3600]:
                 del last[i]
             away = {i: m["q"] for i, m in last.items() if i not in here}
@@ -545,7 +545,7 @@ class Helper:
                     whose.setdefault(t, []).append(i)
         return {"whose": whose, "did": {i: m.get("d") or [] for i, m in known.items()},
                 "quests": {i: m["q"] for i, m in known.items() if now - m["at"] < 600},       # longer than that, and they are not playing with you now
-                "silent": {i: {"color": m.get("c"), "ago": round(now - m["at"])} for i, m in known.items()}}
+                "silent": {i: {"color": m.get("c"), "name": m.get("n"), "ago": round(now - m["at"])} for i, m in known.items()}}
 
     def held(self):
         """The trip you are on, unless you have not touched it for hours."""
@@ -1034,6 +1034,8 @@ def handler(helper, port=PORT):
                         team.leave()
                     elif do == "color":
                         team.paint(d["color"])
+                    elif do == "name":
+                        team.call(d["pick"])
                     elif do == "join":
                         if not team.join(share.copied()):
                             raise ValueError

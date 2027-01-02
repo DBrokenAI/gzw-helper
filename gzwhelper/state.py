@@ -5,6 +5,15 @@ import time
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from rapidfuzz import fuzz
+
+from .match import BASES
+
+
+def at_base(x, y, r):
+    """The game always draws a red circle around another faction's base camp: that is no fight."""
+    return r < 1.8 and any((x - bx) ** 2 + (y - by) ** 2 < 1.2 ** 2 for _, bx, by in BASES.values())
+
 
 class State:
     def __init__(self, path):
@@ -22,6 +31,7 @@ class State:
 
         for name in [n for n in self.d["outposts"] if n.startswith(("Base", "Pickup")) or n == "Camp"]:       # your own base camp was once taken for an outpost
             self.d["outposts"].pop(name, None)
+        self.d["fights"] = [f for f in self.d["fights"] if not at_base(f["x"], f["y"], f["r"])]
 
     def save(self):
         with self.lock:
@@ -278,6 +288,13 @@ class State:
     def _cut(self, name, x, y):
         return any(len(k) > len(name) and name.lower() in k.lower() and abs(o["x"] - x) <= 1 and abs(o["y"] - y) <= 1 for k, o in self.d["outposts"].items())
 
+    def twins(self, name):
+        """"Gladiatof" is Gladiator with a letter misread: of two such names at one place the one read most stays."""
+        l, me = self.d["outposts"], self.d["outposts"].get(name)
+        for k in [k for k, o in l.items() if me and k != name and abs(o["x"] - me["x"]) < .5 and abs(o["y"] - me["y"]) < .5 and fuzz.ratio(k, name) >= 75]:
+            if name in l:
+                del l[k if l[k].get("n", 0) <= me["n"] else name]
+
     def see_outposts(self, found, now=None):
         now = now or time.time()
         with self.lock:
@@ -289,8 +306,9 @@ class State:
                     self.d["maybe"][name] = {"x": x, "y": y, "at": now}
                     continue
                 self.d["maybe"].pop(name, None)
-                self.d["outposts"][name] = {"v": 2, "x": x, "y": y, "owner": owner, "at": now, "until": now + left if left else None}
+                self.d["outposts"][name] = {"v": 2, "x": x, "y": y, "owner": owner, "at": now, "until": now + left if left else None, "n": old.get("n", 0) + 1}
                 self.one_name()
+                self.twins(name)
 
     def see_fights(self, zones, now=None, keep=600):
         """Red circles on your map. One fight stays one entry while it lasts."""
@@ -298,6 +316,8 @@ class State:
         with self.lock:
             log, me = self.d["fights"], self.d["position"]
             for x, y, r in zones:
+                if at_base(x, y, r):
+                    continue
                 same = next((f for f in log if now - f["last"] < 600 and (f["x"] - x) ** 2 + (f["y"] - y) ** 2 < r * r), None)
                 if same:
                     same["last"] = now

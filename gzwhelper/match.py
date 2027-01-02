@@ -17,6 +17,8 @@ def own_base(at, faction, towns):
 
 
 FACTION_REGION = {"MSS": "Pha Lang", "CSI": "Kiu Vongsa", "LRI": "Nam Thaven"}
+# The three base camps. They look alike from above: a house with a blue roof beside a ring of villas.
+BASES = {"CSI": ("Crimson Shield", 133.9, 170.0), "MSS": ("Mithras", 207.6, 171.6), "LRI": ("Lamang Recovery", 172.5, 108.0)}
 FACTION_TEXT = {"mithras security": "MSS", "crimson shield": "CSI", "lamang recovery": "LRI"}
 
 

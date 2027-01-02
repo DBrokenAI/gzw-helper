@@ -43,7 +43,8 @@ class Watcher(threading.Thread):
         self._mark_shot, self._metres = None, {}          # the strip above the compass, and the last distance read there
         self._saved, self._misses, self._beside = 0.0, 0, {}
         self._slow, self._views, self._move, self.cap = (0.0, None), [], (0.0, None, None), None
-        self._moved_at = self._toast_at = 0.0
+        self._moved_at = self._toast_at = self._name_at = 0.0
+        self._name, self._name_tries = None, 0
         self.finds = loot.Finds(state, loot.Prices(Path(root) / "data" / "prices.json"), items, guide["loot"] + guide["top_loot"])
         self._shot, self._named, self._bag_at = None, (0.0, None), 0.0
         self.fast = hud.FastCompass(Path(root) / "data" / "compass.npy")
@@ -276,6 +277,22 @@ class Watcher(threading.Thread):
                 self.state.save()
         return bool(self._roll)
 
+    def named(self, frame, now):
+        """Your name in the game, for your team. It stands in every menu and hardly ever changes: once it is
+        known a look every ten minutes is enough, and a new one counts when two looks agree."""
+        have = self.state.d.get("names")
+        if 0 <= now - self._name_at < (600 if have and not self._name else 2 if self._name_tries < 8 else 30):
+            return
+        self._name_at, before = now, self._name
+        got = self._name = readers.read_names(self.ocr, mapread.normalise(frame))
+        self._name_tries = 0 if got else self._name_tries + 1
+        if got == have:
+            self._name = None
+        elif got and got == before:
+            with self.state.lock:
+                self.state.d["names"], self._name = got, None
+            self.state.save()
+
     def look(self, frame, now=None):
         now = now or time.time()
         tab = screens.active_tab(frame)
@@ -293,6 +310,7 @@ class Watcher(threading.Thread):
             self.note = "In the air" if self.track.flight else "Your helicopter is on its way" if self.coming(now) else "Watching" if not on else "Following you by compass" if self.track.fixed and self.track.blind < 900 else "Open your map once so the helper knows where you start"
             self._prev = None
             return False
+        self.named(frame, now)
         if tab == "character":
             self.bags(mapread.normalise(frame), now)
         # Read only once the picture has settled, and only if it changed.

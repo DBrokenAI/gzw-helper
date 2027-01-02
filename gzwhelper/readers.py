@@ -314,6 +314,21 @@ def read_places(rows, scale, guide_lz, regions, frame=None):
     return {"lz": lz, "region": region, "base": base, "absent": absent if len(lz) >= 3 else []}
 
 
+NAME = re.compile(r"[\w\-.\[\]#~|][\w\-.\[\]#~| ]{1,23}")
+NAMES = (18, 74, 1760, 2226)           # your operator's name and your account's under it, at the top right of every menu
+
+
+def read_names(ocr, frame):
+    """What the game calls you: {"operator", "account"}, or None. frame: 2560 wide (mapread.normalise)."""
+    rows = [r for r in lines(ocr, frame, NAMES, 2.0) if r["s"] > .9 and r["x2"] > 2130]
+    top, low = [r for r in rows if r["y"] < 36], [r for r in rows if r["y"] >= 42]
+    if len(top) != 1 or len(low) != 1:
+        return None
+    # The level stands before the operator's name, and the icons behind it sometimes read as a letter.
+    name, account = re.sub(r"\s+[xX×✕]?$", "", re.sub(r"^\d{1,2}\s*(?=\S{3})", "", top[0]["t"])).strip(), low[0]["t"].strip()
+    return {"operator": name, "account": account} if NAME.fullmatch(name) and NAME.fullmatch(account) else None
+
+
 def read_faction(rows):
     for r in rows:
         low = r["t"].lower()
