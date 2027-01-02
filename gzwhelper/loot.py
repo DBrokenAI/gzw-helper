@@ -79,7 +79,7 @@ def read_prompt(ocr, frame):
             continue
         if y < 718:
             name = f"{name} {t}" if name else t
-        elif t in ("Take", "Loot", "Open", "Close", "Unlock"):
+        elif t in ("Take", "Loot", "Open", "Close", "Unlock", "Read"):
             acts.append(t)
     if name and re.search(r"\bDEAD\b", name):
         name = "Body"                       # someone's name is nobody's business

@@ -1,42 +1,53 @@
-"""Keeps small pictures of the game view on this PC, only to tune the tracker."""
+"""Records your raids on this PC, only to test the tracker on real walks: every reading as numbers, and every four
+seconds the two small grey views it was measured from. Off until you switch it on, and nothing of it ever leaves the PC."""
 import json
 import time
 
 import cv2
 import numpy as np
 
-LIMIT = 300 * 1024 * 1024
+LIMIT, EVERY = 300 * 1024 * 1024, 4          # bytes in all, seconds between two pictures
 
 
 class Practice:
     def __init__(self, folder):
-        self.dir, self.flag = folder, folder / "off"
-        folder.mkdir(parents=True, exist_ok=True)
-        self.size = sum(f.stat().st_size for f in folder.iterdir())
-        self.last = 0.0
+        self.dir, self.flag = folder, folder / "on"
+        self.size = sum(f.stat().st_size for f in folder.iterdir()) if folder.exists() else 0
+        self.last, self.parts, self.wanted = 0.0, {}, self.flag.exists()
 
     @property
     def on(self):
-        return not self.flag.exists() and self.size < LIMIT
+        return self.wanted and self.size < LIMIT
 
     def switch(self, on):
-        self.flag.unlink(missing_ok=True) if on else self.flag.touch()
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.flag.touch() if on else self.flag.unlink(missing_ok=True)
+        self.wanted = on
 
     def note(self, **row):
         if self.on:
-            with open(self.dir / "log.jsonl", "a", encoding="utf8") as f:
-                f.write(json.dumps(row) + "\n")
+            line = json.dumps(row, separators=(",", ":")) + "\n"
+            with open(self.dir / f"{time.strftime('%Y%m%d')}.jsonl", "a", encoding="utf8", newline="\n") as f:
+                f.write(line)
+            self.size += len(line)
 
     def keep(self, now, a, b, frame, **row):
-        """Once a second: two small grey views, the compass and the stance icon."""
-        if not self.on or now - self.last < 1:
+        """One measurement: the two views it came from, the compass, and the stance and stamina at the top left."""
+        if not self.on:
             return
-        self.last = now
-        name = f"{int(now * 10)}"
-        bar = np.zeros((190, 1280, 3), np.uint8)
-        bar[:, :760], bar[:, 760:1000] = frame[10:200, 900:1660], frame[10:200, :240]
-        self._save(name + ".jpg", np.vstack([cv2.cvtColor(np.hstack([a, b]), cv2.COLOR_GRAY2BGR), bar]), 72)
-        self.note(t=round(now, 2), pic=name, **row)
+        if now - self.last >= EVERY:
+            self.last = now
+            row["pic"] = f"{int(now * 10)}"
+            bar = np.zeros((190, 1280, 3), np.uint8)
+            bar[:, :760], bar[:, 760:1000] = frame[10:200, 900:1660], frame[10:200, :240]
+            self._save(row["pic"] + ".jpg", np.vstack([cv2.cvtColor(np.hstack([a, b]), cv2.COLOR_GRAY2BGR), bar]), 72)
+        self.note(t=round(now, 2), **row)
+
+    def part(self, now, name, img, every=10):
+        """A piece of the picture at full size, now and then, to check a reading against."""
+        if self.on and now - self.parts.get(name, 0) >= every:
+            self.parts[name] = now
+            self._save(f"{name}_{int(now * 10)}.jpg", img, 88)
 
     def _save(self, name, img, q):
         data = cv2.imencode(".jpg", img, [1, q])[1].tobytes()

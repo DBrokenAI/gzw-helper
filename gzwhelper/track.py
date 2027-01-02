@@ -39,6 +39,7 @@ class Tracker:
         self.d = {"v": 2, "num": 0.0, "den": 0.0, "checks": [], "legs": [], "model": None, "score": None} | saved
         self.fixed, self.lock, self.extra, self.landed, self.taught = None, RLock(), 0, None, 0
         self.odo, self.news = [int(time()) % 10 ** 8, 0.0, 0.0, 0.0], deque(maxlen=12)            # for the squad: this walk, metres east and north, seconds unseen, and what showed where you are
+        self.told = 0.0
         self.nudged = 0.0, 0.0                  # how far the compass has moved the guess, in cells: that is no walking
         self.clear()
         if here and 0 <= time() - here[2] < 180:        # restarted a moment ago: carry on from there
@@ -50,6 +51,7 @@ class Tracker:
         self.leg = None                         # the walk since the last sure place, kept apart to learn from
         self.met = 0.0                          # last time a teammate in sight put you right
         self.cov, self.odd, self.marked = None, 0, 0.0      # how sure the start is, readings that do not fit, last one that did
+        self._used = None                       # the last distance that moved the guess: what it was to, metres, steps since this walk began
         self.spot = None                        # a pin nobody saw on the map: where it must be, in metres; then cov has two more rows
         self.bias = 0.0, 0.0                    # how far off your steps are right now: pace (share) and direction (radians)
         self.course = None
@@ -164,8 +166,14 @@ class Tracker:
         with self.lock:
             if not self.fixed or self.flight or metres < 15:
                 return False
+            # Standing still you see the same number again and again. That is one reading, not many that agree.
+            u, here = self._used, (x, y, way is None)
+            if u and not self.blind and u[0][:2] == here[:2] and (way is None or not u[0][2]) and abs(metres - u[1]) < 6 and hypot(self.odo[1] - u[2], self.odo[2] - u[3]) < 6:
+                self.odd, self.marked = 0, now
+                return True
             if not self._toward(np.array([x, y]) * CELL, metres, now, way, sure, loose):
                 return False
+            self._used = here, metres, self.odo[1], self.odo[2]
             self._tell("k", x, y, metres, way, sure, loose)
             x, y, _ = self.fixed
             off = self._off(self.cov)
@@ -176,6 +184,11 @@ class Tracker:
         if new:
             self._learn(legs, had)
         return True
+
+    def place(self, x, y, metres, now, way, sure):
+        """Readings of a waypoint whose place is certain keep saying that you are somewhere else: then you are there."""
+        t = radians(way)
+        self.hint(x - np.sin(t) * metres / CELL, y - np.cos(t) * metres / CELL, now, max(8, 1.3 * metres * radians(sure)))
 
     def _toward(self, goal, metres, now, way, sure, loose):
         """Moves the guess to where a reading agrees with it. goal: the place read, in metres, or None for self.spot,
@@ -389,6 +402,21 @@ class Tracker:
         self._start(x, y, now)
         return new
 
+    def glance(self, x, y, now):
+        """The small map shows where you are while you walk on: put right without losing your step."""
+        with self.lock:
+            keep = {k: getattr(self, k, now) for k in ("looks", "ground", "heading", "last", "seen", "way", "go", "course")}
+            if self.flight or not self.fixed:
+                self._walk_on()
+            new = self._fix(x, y, now)
+            self.__dict__.update(keep)
+            if not self.news or self.news[-1][0] != "f" or now - self.told > 3:       # your squad needs it now and then, not twice a second
+                self._tell("f", x, y, 6)
+                self.told = now
+            legs, had = self.d["legs"], self.d["model"]
+        if new:
+            self._learn(legs, had)
+
     def fly(self, x, y, now, left, to, guess=False):
         """You are in a helicopter at x, y that lands in `left` seconds. `to` is
         (name, x, y), or None if that place is not known. guess: worked out, not read off your map."""
@@ -439,6 +467,12 @@ class Tracker:
         """What to remember through a restart."""
         g = self.live()
         return dict(self.d, here=[g["x"], g["y"], time(), g["off"], g["lost"]]) if g else dict(self.d)
+
+    def where(self):
+        """For the recording: [x, y, off, this walk, its metres east and north, seconds unseen], or None."""
+        with self.lock:
+            g = self.fixed and not self.flight and self._guess()
+            return g and [g["x"], g["y"], g["off"], self.odo[0], *(round(v, 1) for v in self.odo[1:])]
 
     def live(self):
         """Just what the moving dot needs, many times a second."""

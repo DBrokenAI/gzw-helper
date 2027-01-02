@@ -26,6 +26,7 @@ TICK = .2                       # seconds between two looks at where you are
 # The colors to choose from for your dot and your stops. Not red, yellow or amber: those are enemies, landing zones and the next step.
 COLORS = ("green", "blue", "purple", "pink", "teal", "orange", "lime")
 GONE = 90                       # seconds without a word before a teammate leaves the map
+ASKED = 180                     # seconds a question to the team stays open
 
 
 class Relay:
@@ -79,6 +80,8 @@ class Team:
         self.again = None               # changes when you send the same route once more
         self.secret, self.me, self.path, self.v = None, "", [], (0, 0)
         self.sent = {}
+        self.asks, self.votes, self.verdict = [], {}, None       # what you asked to add to the route you share, what you said to theirs, how your last one ended
+        self.settle = lambda: None
         self.squad, self.news, self.adopt, self.out, self.last_look, self.told_news = Squad(), lambda: [], lambda z, C, now: None, [], [], 0
         self.offers = {}                # {teammate: a route they sent that you have not answered}. Yours never changes by itself.
         old = state.d.get("team")
@@ -163,6 +166,7 @@ class Team:
                     self.tell({"r": None})
                 # Your open quests, for one trip that suits you both: when they change, when someone joins, and now and then.
                 if time.time() - asked >= 1:            # these change now and then, not five times a second
+                    self.settle()
                     asked, q, lz, did, trip = time.time(), self.quests(), self.zones(), self.done(), self.trip()
                 here, o = {i for i, m in list(self.mates.items()) if m["at"]}, self.order()
                 fly = o and (o[0], o[1], round(o[2] / 4))
@@ -259,7 +263,7 @@ class Team:
         elif kind == "k":
             s.pin(i, *what, (east, north))
         elif kind == "s":
-            return s.looks(i, what[0], now, free)
+            return s.looks(i, what[0], now, free, *what[1:3])
         return {}
 
     def _check(self, k):
@@ -275,17 +279,22 @@ class Team:
         if kind == "m":
             return [*at, [(number(x, 80, 270), number(y, 80, 200)) for x, y in what[0][:5]]]
         if kind == "s":
-            return [*at, [(number(m, 0, 3e4), number(w, -720, 720), number(s, 0, 90)) for m, w, s in what[0][:5]]]
+            return [*at, [(number(m, 0, 3e4), number(w, -720, 720), number(s, 0, 90)) for m, w, s in what[0][:5]], *(int(number(t, 0, 9)) for t in what[1:2]), *(self._check_rest(r) for r in what[2:3])]
         raise ValueError
 
-    def looks(self, seen, now):
+    @staticmethod
+    def _check_rest(r):
+        heading, left, right, ways = r
+        return [number(heading, -720, 720), int(number(left, 0, 9)), int(number(right, 0, 9)), [(number(w, -720, 720), number(s, 0, 90)) for w, s in ways[:5]]]
+
+    def looks(self, seen, now, total=None, rest=None):
         """Your compass shows your squad: [(metres, way, how sure)]. Which of them are teammates, or None when your team cannot do this yet."""
         with self.lock:
             o = self.squad.odo.get(self.me)
             if not self.joint(now) or not o:
                 return None
-            k = ["s", *o[:3], [[m, round(w, 1), round(s, 1)] for m, w, s in seen]]
-            fresh = now - self.squad.looked.get(self.me, 0) >= .9
+            k = ["s", *o[:3], [[m, round(w, 1), round(s, 1)] for m, w, s in seen], *([] if total is None else [total] if rest is None else [total, rest])]
+            fresh = now - self.squad.looked.get(self.me, 0) >= .4
             if fresh:
                 got = self._event(self.me, k, now)
                 self._send(k)
@@ -298,9 +307,15 @@ class Team:
             return [s for s in seen if any(abs(s[0] - m) < 15 and abs((s[1] - w + 180) % 360 - 180) < 8 for m, w, _ in self.last_look)]
 
     def _at(self, i, m):
-        """A teammate's place, the best there is."""
+        """A teammate's place, the best there is. Close to you it is measured from your own dot: how you stand to each other is
+        known far better than where on the map you both are."""
         b, j = self.best(m), self.squad.at(i) if self.joint() else None
-        return dict(b, x=j["x"], y=j["y"], off=j["off"], lost=False) if j and b and j["off"] <= 400 else b
+        if not (j and b):
+            return b
+        me, g = self.squad.at(self.me), self.place()
+        if me and g and not g.get("flying") and not g["lost"] and (apart := self.squad.apart(self.me, i)) and apart[2] < 60 and hypot(*apart[:2]) < 250:
+            return dict(b, x=round(g["x"] + apart[0] / 97.5, 4), y=round(g["y"] + apart[1] / 97.5, 4), off=round(apart[2]), lost=False)
+        return dict(b, x=j["x"], y=j["y"], off=j["off"], lost=False) if j["off"] <= 400 else b
 
     def tell(self, extra=None):
         g = self.place()
@@ -312,7 +327,7 @@ class Team:
             new = [o[0] for o in self.out if o[1]][:6]
             for o in self.out:
                 o[1] -= o[0] in new
-            raw = json.dumps(({"o": g and g["odo"], "j": new} if not g or "odo" in g else {}) | {"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | ({"w": self.name()} if extra is None else extra), separators=(",", ":")).encode()
+            raw = json.dumps(({"o": g and g["odo"], "j": new} if not g or "odo" in g else {}) | {"i": self.me, "n": self.last, "p": p or None, "r": self.route, "g": self.again, "c": self.color()} | ({"b": self._ballot()} if extra is None or extra.pop("b", None) else {}) | ({"w": self.name()} if extra is None else extra), separators=(",", ":")).encode()
             nonce = secrets.token_bytes(12)
             raw, links = nonce + self.box.encrypt(nonce, raw, self.topic.encode()), list(self.links)
         for x in links:
@@ -395,6 +410,85 @@ class Team:
                 if self.route and self.route[0] == k["id"]:
                     self.route = [k["id"], k["offer"]]          # who still has to answer gets to see the newest one
             self.tell({"r": None, "u": [k["id"], k["n"], k["by"], k["code"], k["done"]]})
+
+    # ---- adding something to the route you share: one asks, everybody on it is asked, and most of you decide
+    def _ballot(self):
+        """Held under the lock."""
+        now = time.time()
+        return [[[a["id"], a["link"], a["task"], round(now - a["at"]), a["voters"]] for a in self.asks], [[k, int(v)] for k, v in list(self.votes.items())[-12:]]]
+
+    @staticmethod
+    def _check_ballot(b, guide):
+        asks, votes = b
+        ids = lambda l: all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{8}|[0-9a-f]{12}", x) for x in l)
+        out = []
+        for i, link, task, age, voters in asks[:4]:
+            if not ids([i, link, *voters[:8]]):
+                raise ValueError
+            if isinstance(task, str) and task in guide["tasks"]:
+                out.append({"id": i, "link": link, "task": task, "at": time.time() - number(age, 0, 1e4), "voters": voters[:8]})
+        if not ids([k for k, _ in votes[:12]]):
+            raise ValueError
+        return out, {k: v == 1 for k, v in votes[:12]}
+
+    def _count(self, a, who):
+        """(how many vote, yes, no). Who asks is for it. Held under the lock."""
+        said = [self.votes.get(a["id"]) if i == self.me else (self.mates.get(i, {}).get("b") or ([], {}))[1].get(a["id"]) for i in a["voters"] if i != who]
+        return 1 + len(said), 1 + said.count(True), said.count(False)
+
+    def ask(self, task):
+        """Ask everybody on your route. False: nobody there can answer (alone, or a version without this), so just add it."""
+        link, here = self.state.d.get("link"), self.along()
+        with self.lock:
+            voters = [i for i in here if self.mates[i].get("b")]
+            if not link or not voters:
+                return False
+            same = next((a for i in voters for a in self.mates[i]["b"][0] if a["task"] == task and a["link"] == link["id"] and self.me in a["voters"] and time.time() - a["at"] < ASKED), None)
+            if same:                                    # a teammate asked for the very same
+                self.votes[same["id"]] = True
+            elif not any(a["task"] == task for a in self.asks):
+                if len(self.asks) >= 4:
+                    raise ValueError
+                self.asks.append({"id": secrets.token_hex(4), "link": link["id"], "task": task, "at": time.time(), "voters": voters})
+        self.tell({"r": None, "b": 1})
+        return True
+
+    def vote(self, ask, yes):
+        """yes: True, False, or None to take back what you asked yourself."""
+        with self.lock:
+            if yes is None:
+                self.asks = [a for a in self.asks if a["id"] != ask]
+            elif any(a["id"] == ask for m in self.mates.values() for a in (m.get("b") or ((), 0))[0]):
+                self.votes = dict([*((k, v) for k, v in self.votes.items() if k != ask), (ask, yes)][-12:])
+            else:
+                raise ValueError
+        self.tell({"r": None, "b": 1})
+
+    def decided(self):
+        """What you asked and is settled now: [(task, added or not)]. Only the helper of who asked counts, so it is added once."""
+        out, now, link = [], time.time(), (self.state.d.get("link") or {}).get("id")
+        with self.lock:
+            for a in list(self.asks):
+                n, yes, no = self._count(a, self.me)
+                over = a["link"] != link or now - a["at"] > ASKED
+                if yes * 2 > n or (n - no) * 2 <= n or over:
+                    self.asks.remove(a)
+                    good = yes * 2 > n and a["link"] == link
+                    self.verdict = {"task": a["task"], "ok": good, "late": over and not good, "at": now}
+                    out.append((a["task"], good))
+        if out:
+            self.tell({"r": None, "b": 1})
+        return out
+
+    def open_asks(self):
+        """Every question on your route right now, yours and theirs. Held under the lock."""
+        link, now, out = (self.state.d.get("link") or {}).get("id"), time.time(), []
+        for who, l in [(self.me, self.asks), *((i, (m.get("b") or ((), 0))[0]) for i, m in sorted(self.mates.items()) if now - m["at"] < GONE)]:
+            for a in l:
+                if a["link"] == link and now - a["at"] < ASKED and (who == self.me or self.me in a["voters"]):
+                    n, yes, no = self._count(a, who)
+                    out.append({"id": a["id"], "task": a["task"], "who": None if who == self.me else who, "of": n, "yes": yes, "no": no, "vote": self.votes.get(a["id"])})
+        return out
 
     def along(self):
         """The teammates who are on the same route right now: what you change, they get."""
@@ -494,6 +588,7 @@ class Team:
                 elif old and "z" in old:
                     self.mates[who]["f"] = old.get("f")
                     self.mates[who]["z"] = old["z"]
+                self.mates[who]["b"] = self._check_ballot(d["b"], self.guide) if d.get("b") is not None else (old or {}).get("b")
                 s = d.get("s")
                 hint = (number(s[1], 80, 270), number(s[2], 80, 200)) if s and s[0] == self.me else None
                 if (e := d.get("e")) and e[0] == self.me:           # seen on a teammate's compass: less exact than on their map
@@ -510,6 +605,8 @@ class Team:
                 return
         if hint:
             self.told(*hint)
+        if d.get("b") is not None:
+            self.settle()
         link = self.state.d.get("link")
         if u and link and u[0] == link["id"] and (u[1], u[2]) > (link["n"], link["by"]):        # the same order everywhere, so everyone ends up with the same route
             route = share.unpack(u[3], self.guide, 80)
@@ -615,4 +712,5 @@ class Team:
             now = time.time()
             mates = [{"id": i, "quiet": round(now - m["at"]), "ago": round(now - m["at"], 3), **self._at(i, m), "placed": bool(m["p"]), "color": m.get("c"), "name": m.get("w"), "quests": sum(s == "active" for s in (m.get("q") or {}).values())}
                      for i, m in sorted(self.mates.items()) if now - m["at"] < GONE]
-            return {"on": bool(self.secret), "color": self.color(), "name": self.name(), "names": self.state.d.get("names"), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard(), "along": self.along()}
+            return {"on": bool(self.secret), "color": self.color(), "name": self.name(), "names": self.state.d.get("names"), "colors": COLORS, "up": any(x.up for x in self.links), "mates": mates, "offers": [{"id": o["id"], "who": w} for w, o in self.offers.items()], "sent": self.heard(), "along": self.along(), "asks": self.open_asks(), "verdict": self.verdict,
+                    "votes": bool(self.state.d.get("link")) and any(self.mates[i].get("b") for i in self.along())}

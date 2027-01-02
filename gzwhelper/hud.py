@@ -98,7 +98,7 @@ def _turn(p, q):
     return float(np.median(miss))
 
 
-def motion(a, b, dt):
+def motion(a, b, dt, mask=MASK):
     """How you moved between two small pictures, with turning taken out:
     (degrees to the right of where you look, scene speed in pixels a second,
     how much of the scene agrees, steps' speed over the ground if you were
@@ -107,7 +107,7 @@ def motion(a, b, dt):
     Checked against a walk rebuilt from its own pictures: the way was right
     within 2 degrees for the usual step, where "always straight ahead" was 29
     off, because running on the diagonal is normal."""
-    p = cv2.goodFeaturesToTrack(a, 300, .01, 8, mask=MASK)
+    p = cv2.goodFeaturesToTrack(a, 300, .01, 8, mask=mask)
     if p is None or len(p) < 30 or dt <= 0:
         return None
     q, ok, _ = cv2.calcOpticalFlowPyrLK(a, b, p, None, winSize=(21, 21), maxLevel=4)

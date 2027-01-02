@@ -35,7 +35,7 @@ PORT = 8791
 SHOW_3D = False         # buildings from walks and the Scan button, put aside for now
 
 
-VERSION = "1.27"
+VERSION = "1.28"
 
 
 class Helper:
@@ -76,8 +76,19 @@ class Helper:
         self._places = (0, None, {})
         self.progress = self.watcher.progress
         self.watcher.squad, self.team.told, self.team.moved = self.team.marks, self.told, self.moved
+        self.watcher.noted = self.noted
+        self.team.settle, self.won = self.settle, []
         self.team.news, self.team.adopt, self.watcher.looks = self.walked, self.watcher.track.adopt, self.team.looks
         self.watcher.mates, self.watcher.sighted = self.team.places, self.team.sighted
+
+    def noted(self, row):
+        """A code is read: then the stop where you get it is done."""
+        if row["code"] and row["quest"]:
+            x, y = codes.CODES[row["quest"]][2][row["part"]][:2]
+            for s in (self.known(row["quest"]) or {"spots": []})["spots"]:
+                if s.get("code") and s.get("x") is not None and abs(s["x"] - x) + abs(s["y"] - y) < .05:
+                    self.progress.mark(dict(s, task=row["quest"]), "you")
+            self.state.save()
 
     def steps_of(self, t):
         d = self.details.load(t)
@@ -134,7 +145,7 @@ class Helper:
     def layers(self):
         """The parts of the map that never change while the helper runs."""
         g = self.guide
-        return {k: g[k] for k in ("lz", "regions", "top_loot", "hotspots", "doors", "key_guide", "photos")} | {"howto": HOWTO.view()} | codes.view() | {"bases": [{"name": n, "x": x, "y": y} for n, x, y in match.BASES.values()], "align": self.align, "pvp": REPORTED, "show3d": SHOW_3D,
+        return {k: g[k] for k in ("lz", "regions", "top_loot", "hotspots", "doors", "key_guide", "photos")} | {"places": [{"id": i, "x": t["spots"][0]["x"], "y": t["spots"][0]["y"], "name": t["name"], "region": t["region"], **{k: t["loot"][k] for k in ("kinds", "n", "locked", "keys")}} for i, t in self.planner.loots.items()]} | {"howto": HOWTO.view()} | codes.view() | {"bases": [{"name": n, "x": x, "y": y} for n, x, y in match.BASES.values()], "align": self.align, "pvp": REPORTED, "show3d": SHOW_3D,
             "sites": [dict(s, ready=s["ready"] and SHOW_3D) for s in self.towns.list() if SHOW_3D or not s["model"]]}
 
     def view(self):
@@ -226,12 +237,13 @@ class Helper:
         used |= {t for s in [*plan["stops"], *plan["together"]["routes"]] for p in s["route"] for t in p["tasks"]}         # finished ones on your route too
         used |= {t for r in (st.d.get("trip"), theirs) for s in (r or {}).get("skip", ()) for t in s["tasks"]} | {q["task"] for q in self.near} | extra | {t for s in plan["stops"] for u in [s, *s["then"]] for t in u.get("theirs") or ()}
         used |= {t for s in [*plan["loot"], *plan["sized"]] for p in s["route"] for t in p["tasks"]}
+        used |= {a["task"] for a in self.team.view().get("asks", ())}
         used |= set(wants) & set(g["tasks"])            # every quest of theirs has a name on your page
         items = {i for t in used for i in g["tasks"][t]["items"]} | set(have)
         items |= {p["id"] for u in plan["shopping"] for p in u["parts"]}
         w = self.watcher
         return {
-            "friends": w.friends.view(time.time()), "regear": {"on": post and post["name"], "there": bool(post and st.d["regear"].get("there")), "posts": self.planner.posts(pos, outposts, time.time())[:6] if pos else []}, "health": w.health(), "read_at": w.read_at(), "body": w.body(), "started": bool(st.d.get("started")), "doubt": dict(st.d["doubt"]), "scroll": st.scrolled(), "unread": len(w._roll), "list_full": st.d.get("list_full"),
+            "papers": [dict(o) for o in st.d.get("papers", [])], "friends": w.friends.view(time.time()), "regear": {"on": post and post["name"], "there": bool(post and st.d["regear"].get("there")), "posts": self.planner.posts(pos, outposts, time.time())[:6] if pos else []}, "health": w.health(), "read_at": w.read_at(), "body": w.body(), "started": bool(st.d.get("started")), "doubt": dict(st.d["doubt"]), "scroll": st.scrolled(), "unread": len(w._roll), "list_full": st.d.get("list_full"),
             "unsure": st.d.get("jumped", 0) > max(st.d.get("tasks_read") or 0, st.d.get("map_read") or 0) > 0, "map_read": st.d.get("map_read"), "updates": self.updates and self.updates.view(), "version": VERSION, "losses": st.losses(), "team": self.team.view(), **self.who(), "going": going, "now": time.time(), "note": w.note, "error": w.error, "tab": w.tab, "reads": w.reads,
             "position": pos, "guess": pos and w.track.guess(), "away": w.away, "base": st.d["places"].get("base"), "order": self.order(), "steps": {t: {k: dict(v) for k, v in s.items()} for t, s in list(st.d["steps"].items())}, "left": st.d.get("left"), "tasks_read": st.d.get("tasks_read"), "checks": w.track.d["checks"][-5:], "learned": {"walks": len(w.track.d["legs"]), "on": bool(w.track.d["model"]), "score": w.track.d["score"], "need": learn.ENOUGH}, "practice": w.practice.view(), "scan": w.scan.view(), "faction": faction, "locker_at": st.locker_seen(), "have": have, "fixes": fixes, "fights": fights, "outposts": outposts,
             "tasks": {t: dict(self.task(t, "loot" if t in self.planner.loots else tasks.get(t) or ("theirs" if t in extra | mates | set(wants) else "done"), seen.get(t), details.get(t)), progress=goals.get(t) or []) for t in used},
@@ -410,10 +422,33 @@ class Helper:
         team.tell_link()
         return fresh
 
-    def change(self, d):
+    def settle(self):
+        """What most of you said yes to goes on the route, for all of you."""
+        for task, good in self.team.decided():
+            if good:
+                try:
+                    self.change({"kind": "shared", "do": "add", "task": task}, agreed=True)
+                    self.won = [*self.won[-3:], (task, self.state.d["link"]["n"], time.time())]
+                except (ValueError, KeyError, TypeError, StopIteration):
+                    self.team.verdict = {"task": task, "ok": False, "late": False, "at": time.time()}
+        link, r = self.state.d.get("link"), self.state.d.get("shared")
+        for w in list(self.won):                        # two of you changed the route in the same moment and theirs counted: once more
+            if time.time() - w[2] > 20 or not link or not r:
+                self.won.remove(w)
+            elif link["n"] == w[1] and link["by"] != self.team.me and not any(w[0] in p["tasks"] for p in r["stops"]):
+                self.won.remove(w)
+                self.change({"kind": "shared", "do": "add", "task": w[0]}, agreed=True)
+
+    def change(self, d, agreed=False):
         """You change the route yourself. d: kind (held, shared or team: which trip) and do:
         order (stops, as [x, y] in your order), best, skip or back (x, y), lz or out (name), add (task)."""
         st, do, zones = self.state, d["do"], {z["name"]: z for z in self.planner.lz}
+        if do == "add" and d["kind"] == "shared" and not agreed and st.d.get("link") and st.d.get("shared"):
+            t = d["task"]
+            if t not in self.planner.g["tasks"] or not self.planner.places(t, st.d["shared"]["stops"], {t: k} if (k := self.known(t)) else {}, st.d["position"]):
+                raise ValueError
+            if self.team.ask(t):
+                return "asked"
         at = lambda p: (float(p[0]), float(p[1]))
         same = lambda s, p: hypot(s["x"] - p[0], s["y"] - p[1]) < .8
         with st.lock:
@@ -429,6 +464,9 @@ class Helper:
             else:
                 r = dict(st.d["shared"], stops=list(st.d["shared"]["stops"]), skip=list(st.d["shared"].get("skip", [])))
             mine = d["kind"] == "held"
+            if mine and do == "add" and d["task"] in self.planner.loots:        # a loot place is no quest of yours: from here on a route of its own
+                mine, r = False, self.own(trip, True)
+                st.d["link"] = None
             if do == "order":
                 want = [at(p) for p in d["stops"]]
                 rank = lambda s: next((i for i, p in enumerate(want) if same(s, p)), len(want))
@@ -962,6 +1000,9 @@ def handler(helper, port=PORT):
             if m and (f := HOWTO.picture(m[1])):
                 b = f.read_bytes()
                 return self.send(b, f"image/{wiki.kind(b) or 'jpeg'}", cache="max-age=86400")
+            m = re.fullmatch(r"/paper/(\d{6,16})\.jpg", self.path)
+            if m and (f := helper.watcher.papers.folder / f"{m[1]}.jpg").is_file():
+                return self.send(f.read_bytes(), "image/jpeg")
             m = re.fullmatch(r"/tile/(\d_\d)|/icon/([a-z0-9-]+)|/find/([a-z0-9-]+)", unquote(self.path))
             if m and m[3]:
                 return self.send(json.dumps(helper.planner.where(m[3])).encode(), "application/json")
@@ -973,7 +1014,7 @@ def handler(helper, port=PORT):
 
         def do_POST(self):
             # The extra header stops other web pages from sending changes here.
-            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/body", "/done", "/trip", "/regear", "/still", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer", "/key"):
+            if self.headers.get("Host") not in ours or self.headers.get("X-Helper") != "1" or self.path not in ("/fix", "/body", "/done", "/trip", "/regear", "/still", "/practice", "/scan", "/share", "/route", "/team", "/report", "/pick", "/nearby", "/update", "/change", "/undo", "/step", "/offer", "/key", "/paper", "/vote"):
                 return self.send(b"", "text/plain", 403)
             try:
                 d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 12000)))
@@ -1008,7 +1049,10 @@ def handler(helper, port=PORT):
                     import webview
                     return webview.windows[0].destroy()
                 if self.path == "/change":
-                    helper.change(d)
+                    return self.send(json.dumps({"asked": helper.change(d) == "asked"}).encode(), "application/json")
+                if self.path == "/vote":
+                    helper.team.vote(str(d["id"]), None if d["yes"] is None else d["yes"] is True)
+                    helper.settle()
                     return self.send(b"{}", "application/json")
                 if self.path == "/offer":
                     helper.offered(str(d["id"]), d["yes"] is True)
@@ -1022,6 +1066,13 @@ def handler(helper, port=PORT):
                     return self.send(b"{}", "application/json")
                 if self.path == "/regear":
                     helper.regear(d)
+                    return self.send(b"{}", "application/json")
+                if self.path == "/paper":
+                    if d.get("drop") is True:
+                        helper.watcher.papers.drop(str(d["id"]))
+                        helper.state.save()
+                    else:
+                        helper.noted(helper.watcher.papers.change(str(d["id"]), d.get("code"), d.get("quest"), int(d.get("part") or 0)))
                     return self.send(b"{}", "application/json")
                 if self.path == "/key":
                     helper.state.own_key(helper.guide["key_guide"][d["key"]]["item"], d["have"] is True)

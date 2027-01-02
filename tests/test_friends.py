@@ -12,7 +12,7 @@ from gzwhelper.friends import Friends
 from gzwhelper.track import CELL, Tracker
 
 DATA = Path(__file__).resolve().parent.parent / "data"
-INK = {"blue": (255, 144, 20), "green": (60, 230, 40)}
+INK = {"blue": (255, 144, 20), "green": (41, 238, 148)}
 
 
 def square(img, x, y, kind, size=18):
@@ -185,3 +185,26 @@ def test_lost_players_find_back_by_the_one_who_knows(h):
 def test_the_page_gets_them(h):
     look(h, seen=[("blue", 0.0, 120)])
     assert len(h.view()["friends"]) == 1
+
+
+def test_your_squad_has_the_games_own_green_and_one_waiting_at_the_end_hides_no_number(ocr):
+    got = marks.friends(ocr, sky(("green", -222, 31), ("green", -250, None), ("blue", 60, 69)))
+    assert ("green", -222.0, 31) in [(k, o and round(o), m) for k, o, m in got] and ("green", None, None) in got
+    assert ("blue", 69) in [(k, m) for k, _, m in got]
+    assert not marks.squares(cv2.cvtColor(np.full((110, 580, 3), (60, 200, 200), np.uint8), cv2.COLOR_HSV2BGR))            # a green wall is nobody
+
+
+def test_someone_close_is_looked_at_twice_as_often(h):
+    look(h, team=[mate(150.3, 142.4)], seen=[("green", 0.0, 40)])
+    assert h.watcher._near
+    look(h, team=[mate(150.3, 142.4)], seen=[("green", None, None)])
+    assert h.watcher._near
+    look(h, team=[mate(150.3, 142.4)], seen=[("green", 0.0, 400)])
+    assert not h.watcher._near
+
+
+def test_two_markers_half_over_each_other_are_two_and_a_lone_one_at_the_end_has_its_side():
+    img = sky(("green", 10, None), ("green", -2, None), ("green", 250, None))
+    assert len([q for q in marks.squares(img) if abs(q[1] - 289.5) < 100]) == 2
+    heading, left, right, ways = marks.rest([], img, 90.0, hud.STEP)
+    assert (heading, left, right, len(ways)) == (90.0, 0, 1, 2) and all(abs(w - 90) < 4 for w, _ in ways)

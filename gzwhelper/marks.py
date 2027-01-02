@@ -77,7 +77,7 @@ def read(ocr, img):
 
 
 # A friend: a square with a cross in it, blue for your faction and green for your squad.
-PAINT = {"blue": ((95, 130, 140), (115, 255, 255)), "green": ((52, 130, 120), (75, 255, 255))}
+PAINT = {"blue": ((95, 130, 140), (115, 255, 255)), "green": ((36, 140, 130), (54, 255, 255))}
 SHELF = 35                          # the middle of those squares, above the lower edge of the strip
 
 
@@ -90,6 +90,8 @@ def squares(img):
         for x, y, w, h, area in st[1:]:
             if 15 <= w <= 22 and 15 <= h <= 22 and abs(w - h) <= 4 and area > .6 * w * h and crossed(part[y:y + h, x:x + w]):
                 out.append((kind, float(x + (w - 1) / 2), float(y + max(top, 0))))
+            elif 22 < w <= 40 and 15 <= h <= 22 and area > .6 * w * h and (crossed(part[y:y + h, x:x + h]) or crossed(part[y:y + h, x + w - h:x + w])):
+                out += [(kind, float(x + (h - 1) / 2), float(y + max(top, 0))), (kind, float(x + w - 1 - (h - 1) / 2), float(y + max(top, 0)))]         # two of them, one half behind the other
     return out
 
 
@@ -110,7 +112,7 @@ def friends(ocr, img):
         if abs(off) > 243:
             found.append((kind, None, None))
             continue
-        room = min([50] + [abs(x - o) * .55 for _, o, _ in all_ if o != x])            # a number of their own each
+        room = min([50] + [abs(x - o) * .55 for _, o, _ in all_ if o != x and abs(o - img.shape[1] / 2 + .5) <= 243])            # a number of their own each; the ones waiting at the end have none
         for side in (27, 50):               # first without what may stand beside it, then wide enough for thousands
             text = img[max(int(y) - 33, 0):int(y) - 3, int(max(x - min(side, room), 0)):int(x + min(side, room)) + 1]
             if room < 16 or text.shape[0] < 16 or side > 27 >= room:
@@ -121,6 +123,19 @@ def friends(ocr, img):
                 found.append((kind, off, int(re.sub(r"\D", "", said[1]))))
                 break
     return found
+
+
+def rest(found, img, heading, step, kind="green"):
+    """What the squares say that have no number to read: [heading, how many wait at the left end, at the right end, [(which way, how sure)]]."""
+    mid, ends, ways = img.shape[1] / 2 - .5, [0, 0], []
+    for k, x, _ in squares(img):
+        if k != kind:
+            continue
+        if abs(x - mid) > 243:
+            ends[x > mid] += 1
+        elif not any(k == f[0] and f[1] is not None and abs(f[1] - (x - mid)) < 2 for f in found):
+            ways.append(bearing(heading, x - mid, step))
+    return [round(heading, 1), *ends, [[round(w, 1), round(s, 1)] for w, s in ways]]
 
 
 def bearing(heading, off, step):

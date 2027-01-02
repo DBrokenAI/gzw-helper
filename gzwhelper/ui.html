@@ -293,7 +293,7 @@ aside{left:118px}#card{left:118px}#note.bad{left:118px}body.home #home .wrap{pad
 #next .acts{display:flex;width:auto;gap:6px}#next .acts .btn{min-height:38px;width:38px;padding:0;font-size:0;gap:0}#next .acts .btn svg{width:17px;height:17px}#next .acts .btn.main{width:auto;min-height:38px;padding:0 15px;font-size:16px;gap:7px;order:9}#next .acts .btn.undo{width:auto;padding:0 12px;font-size:14px}
 #flight{grid-template-columns:42px minmax(0,1fr) auto;gap:0 12px;padding:10px 12px}#flight b{font-size:20px}#flight div span{font-size:14px;margin-top:1px}#flight div.left{font-size:28px}#flight .btn{min-height:36px;padding:6px 11px;font-size:14px}
 #flight .bring,#next .bring{padding:5px 10px;font-size:14.5px}
-#ask>*{padding:8px 12px;font-size:14px}#ask .ask b{font-size:15.5px}#ask .acts .btn,#ask .warn>.btn{min-height:32px;padding:5px 11px;font-size:14px}
+#ask .code1{border-left:3px solid var(--go)}#ask .code1>svg{color:var(--go)}.num{font-variant-numeric:tabular-nums;letter-spacing:.12em}#ask .code1 .num{font:700 30px/1.1 var(--head);color:var(--go);display:inline-block;margin-left:4px}#ask .code1 small{display:block;color:var(--soft);font-size:13.5px;margin-top:2px}#ask .code1 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.code2 .num{font-size:20px}.paper1{display:block;width:100%;border-radius:6px;margin:10px 0}.codes1{display:grid;gap:8px;margin:0 0 12px}.codein{width:100%;min-width:0;padding:9px 11px;border-radius:6px;border:1px solid var(--line);background:#0c0f10;color:var(--text);font:600 16px var(--head)}#ask .keys1{border-left:3px solid var(--you)}#ask .keys1>svg{color:var(--you)}#ask .keys1>span{display:grid;gap:6px}#ask .keys1 small{display:block;color:var(--soft);font-size:13px;margin-top:2px}.line.mine1 .chip{color:var(--you)}#ask>*{padding:8px 12px;font-size:14px}#ask .ask b{font-size:15.5px}#ask .acts .btn,#ask .warn>.btn{min-height:32px;padding:5px 11px;font-size:14px}
 @media(max-width:1750px){main.side #who{display:none}main.side{--t:0px!important}}
 @media(max-width:1400px){main.side{--l:498px}#now{width:min(520px,calc(100% - var(--l) - 24px))}#way li button{min-width:48px}}
 @media(max-width:1180px){#who .mates,#who #reads{display:none}#who .h-side.end{margin:0}#who{padding:8px}}
@@ -335,6 +335,7 @@ main.side{--l:690px}aside{top:50%;bottom:auto;transform:translate(-14px,-50%);wi
 #way li.sel1 button{background:#ffffff1c}#way li.sel1 span{color:var(--text)}
 
 /* ---- the Route tab: every route is a picture of the real map with its way on it */
+.seg1.two1{grid-template-columns:1fr 1fr}.votes1{display:inline-flex;gap:4px;margin-right:8px;vertical-align:-1px}.votes1 i{display:block;flex:none;width:10px;height:10px;padding:0;margin:0;min-width:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--soft)}.votes1 .yes{background:#5fd68a;box-shadow:none}.votes1 .no{background:#e5564b;box-shadow:none}.asked1{color:var(--go);white-space:nowrap}
 .seg1.len1{grid-template-columns:repeat(4,1fr);margin:0 0 14px}
 #side .pick4{position:sticky;top:-16px;z-index:3;display:flex;margin:-16px -22px 16px;padding:12px 22px 0;background:#141719;border-bottom:1px solid var(--line)}
 .pick4 button{flex:1;display:grid;justify-items:center;gap:4px;padding:8px 2px 11px;color:var(--dim);font:600 15px/1.1 var(--head);white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-1px}.pick4 button:hover{color:var(--text)}.pick4 button[aria-pressed=true]{color:var(--text);border-color:var(--go)}.pick4 button[aria-pressed=true] svg{color:var(--go)}.pick4 em{font-style:normal;color:var(--dim);margin-left:5px}
@@ -376,7 +377,7 @@ main.side{--l:690px}aside{top:50%;bottom:auto;transform:translate(-14px,-50%);wi
 .menu1{display:grid;border-radius:8px;background:#171b1d;overflow:hidden;margin-top:-4px}.menu1 button{display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;align-items:center;padding:10px 14px}.menu1 button+button{border-top:1px solid var(--line)}.menu1 button:hover{background:var(--hover)}.menu1 svg{color:var(--soft)}.menu1 b{display:block;font:600 16px/1.25 var(--head)}.menu1 small{display:block;color:var(--dim);font-size:13.5px}
 .part1{font:600 17px var(--head);margin:22px 0 10px}#side .tiles1{margin-top:0}
 /* the card of a marker: the picture, and right under it the step it belongs to */
-#card.pop1{max-height:min(680px,calc(100% - 24px - var(--b,0px)))}
+#card.pop1{width:470px;max-height:min(800px,calc(100% - 24px - var(--b,0px)))}@media(min-width:1181px){main.pop2 #now{left:calc(594px + (100% - 594px)/2);width:min(590px,calc(100% - 618px))}}@media(min-width:1401px){main.pop2 #now{left:calc(594px + (100% - 894px)/2)}}@media(max-width:1180px){#card.pop1{width:400px}}@media(max-width:1400px){main.pop2 #who,main.pop2 #layers{display:none}}@media(min-height:800px){.pop1 .gal1 .main1{height:262px!important}.pop1 .gal1 .row1 button{width:82px!important;height:56px!important}}.pop1 .do2{font-size:16.5px}.pop1 .gal1 .main1 p{font-size:15px}
 .pop1 .gal1 .main1 p{display:flex;gap:8px;align-items:center}.pop1 .tag1{flex:none;padding:2px 9px;border-radius:10px;background:var(--go);color:var(--on-go);font:700 13px/1.4 var(--head)}.pop1 .tag1.no{background:#e9ebe8;color:#14181a}
 .pop1 .row1 button{position:relative}.pop1 .row1 em{position:absolute;left:3px;top:3px;min-width:17px;height:17px;border-radius:9px;display:grid;place-items:center;background:#0c0f10e0;color:#fff;font:700 11px var(--head);font-style:normal}.pop1 .row1 [aria-pressed=true] em{background:var(--go);color:var(--on-go)}
 .pop1 .list1{display:grid;padding:4px 0}.pop1 .list1 h5{margin:8px 16px 2px;font:600 15px var(--head);color:var(--soft)}.pop1 .list1 h5 small{color:var(--dim);font:400 13.5px var(--body);margin-left:8px}
@@ -515,7 +516,20 @@ async function undo(){const ok=await tell('/undo',{});await fresh();drawn='';ren
 const reorder=(s,from,to)=>{const l=ahead(s).map(xy),[m]=l.splice(from,1);l.splice(to,0,m);return change({do:'order',stops:l},'Your order is set. It stays until you change it.')};
 const skip=p=>change({do:'skip',x:p.x,y:p.y},'Skipped '+namesOf(p)+'.');
 const onTrip=(s,id)=>s.route.some(p=>p.tasks.includes(id));
-const addTo=id=>change({do:'add',task:id},S.tasks[id].name+' is on your trip now.');
+// On a route you share everybody is asked first, and most of you decide.
+const asksTeam=s=>!!s&&!!s.shared&&!!S.team.votes,whatIs=id=>S.tasks[id]?.name||(L.places||[]).find(p=>p.id===id)?.name||'';
+const addTo=async id=>{const s=picked(),k=kindOf(s),r=await tell('/change',{kind:k,do:'add',task:id});if(r&&!r.asked)pick(k==='held'&&!id.startsWith('loot-')?'held':'shared');await fresh();drawn='';render();if(r&&!r.asked&&!moved&&mode==='trip')frame('trip');
+  say(!r?'That did not work. Try again.':r.asked?'Asked your team about '+whatIs(id)+'. It is added as soon as most of you say yes.':whatIs(id)+' is on your trip now.');return r&&!r.asked};
+const asks=()=>S.team.asks||[];let verdictOff=0;
+const vote=async(a,yes)=>{const ok=await tell('/vote',{id:a.id,yes});await fresh();drawn='';render();if(!ok)say('That did not work. They may have taken it back.')};
+// The question to your team: theirs first, then how yours is doing, then how it ended.
+function askBar(b){const a=asks().find(a=>a.who&&a.vote==null)||asks().find(a=>!a.who),d=S.team.verdict,end=!a&&d&&S.now-d.at<20&&d.at!==verdictOff?d:null,k=a?'ask'+a.id+a.yes+a.no+a.of:end?'end'+d.at:'';if(!k)return false;
+  b.hidden=false;if(b.dataset.k===k)return true;b.dataset.k=k;const id=(a||end).task,t=S.tasks[id],loot=id.startsWith('loot-'),s=picked(),l=S.team.mates,m=a&&l.find(m=>m.id===a.who),p=t&&s?spotsOf(t).filter(g=>g.x!=null).map(g=>[Math.min(...(ahead(s).length?ahead(s):s.route).map(q=>gap(q,g))),g]).sort((x,y)=>x[0]-y[0])[0]:null,
+    dots=a?el('span','votes1',...Array.from({length:a.of},(_,i)=>el('i',i<a.yes?'yes':i<a.yes+a.no?'no':''))):null,need=a?(Math.floor(a.of/2)+1)-a.yes:0,where=[loot?'Loot':'Quest',t?region(t.region):'',p?far(p[0])+' from your way':''].filter(Boolean).join(', ');
+  if(end)b.replaceChildren(el('span','',el('b','',whatIs(id)+(end.ok?' is added for everyone':' is not added')),el('small','',end.ok?'Most of you said yes.':end.late?'Not enough answers in time.':'Most of you said no, or the place is done.')),button('btn',()=>{verdictOff=end.at;b.dataset.k='';offerBar()},'OK'));
+  else b.replaceChildren(el('span','',el('b','',a.who?(m?mateName(m,l):'Your teammate')+' wants to add '+whatIs(id):'Asked your team: '+whatIs(id)),el('small','',dots,where+(a.who?'':'. '+need+' more yes needed'))),
+    ...(a.who?[button('btn main',()=>vote(a,true),svg('check',15),'Yes'),button('btn',()=>vote(a,false),'No')]:[button('btn',()=>vote(a,null),'Take back')]),...(p?[button('btn',()=>{free();go(p[1],2.6)},svg('map',15),'Show')]:[]));
+  return true}
 // The trip you are on in one line; the others open right under it.
 const tripIds=o=>[o,...o.then].flatMap(all).filter((t,j,a)=>a.indexOf(t)===j),kindName1=o=>isRun(o)?'Loot run':o.shared?(alongName()?'Shared live':o.own?'For the whole team':'Your teammate\u2019s route'):o.team?'For the whole team':!o.tasks.length?'Not accepted yet':'';
 function tripBar(now){
@@ -569,7 +583,32 @@ function bodyBox(){const b=S.body;if(!b||S.away)return null;const at=b.x!=null,d
     el('small','','Do not die before you get there: only your latest body can be looted.'+(b.again?' The one before it is gone.':'')+(at&&b.off>40?' The spot is about '+Math.round(b.off/10)*10+' m either way.':''))),
   el('div','acts',...(at?[button('btn main',()=>go(b,2.4),svg('map',15),'Show')]:[]),button('btn',async()=>{S.body=null;drawn='';render();await tell('/body',{});await fresh()},svg('check',15),'I have it')));
   return d}
-function liveBody(){const t=document.querySelector('#ask .body .live'),b=S?.body;if(!t||!b)return;const m=Math.max(0,Math.ceil((b.left-(S.now?Date.now()/1000-S.now:0))/60)),p=S.position;
+// Papers you read in the game: the code on them, and the door it opens.
+const paper1=q=>(S?.papers||[]).filter(p=>p.quest===q&&p.code),inParts=q=>/halves|four notes/.test(L.codes[q]?.opens||''),doorOf=(q,i)=>{const c=L.codes[q];if(!c)return'Door not known yet';const m=!inParts(q)&&c.at.length>1&&/^For (the [^:]+):/.exec(c.at[i]?.text||'');return m?m[1][0].toUpperCase()+m[1].slice(1):c.opens.replace(/\. The code is.*$|\. You need.*$/,'')};
+const codeNow=q=>{const l=paper1(q);if(!l.length)return null;const old=l.some(p=>p.left)?', from your last raid: a new server can have another one':'';if(inParts(q))return'Door code: '+L.codes[q].at.map((_,i)=>l.find(p=>p.part===i)?.code||'?').join(' \u00b7 ')+old;return'Door code: '+l.map(p=>p.code+(l.length>1?' ('+doorOf(q,p.part)+')':'')).join(', ')+old};
+const needCode=q=>codeNow(q)||'Needs a door code, click for where it is';
+async function setPaper(d){if(!await tell('/paper',d))say('That did not work. Try once more.');await fresh();drawn='';render()}
+let paperOff=load('paperOff','');
+function paperBox(){const p=(S.papers||[])[0];if(!p||p.left||paperOff===p.id||S.now-p.at>(p.quest&&p.code?90:600))return null;
+  const shut1=button('btn',()=>{paperOff=p.id;store('paperOff',p.id);drawn='';side()},svg('check',15),'OK'),ask=!p.quest&&p.maybe.length;
+  return el('div','warn code1',svg('lock',18),el('span','',el('b','',p.code?'Code ':'The number on this paper could not be read'),p.code?el('b','num',p.code):null,el('small','',p.quest?doorOf(p.quest,p.part)+(S.tasks[p.quest]?' \u00b7 '+S.tasks[p.quest].name:''):ask?'Which door is it for?':p.code?'Door not known. It is kept under Loot, Keys.':'Its picture is kept.'),ask?el('div','acts',...p.maybe.map(([q,i])=>button('btn',()=>setPaper({id:p.id,quest:q,part:i}),doorOf(q,i)+(S.tasks[q]?' \u00b7 '+S.tasks[q].name:'')))):null),
+    el('div','acts',button('btn',()=>openPaper(p.id),svg('find',15),'Paper'),shut1))}
+function openPaper(id){const p=(S.papers||[]).find(p=>p.id===id);if(!p)return;const num=el('input','codein');num.value=p.code||'';num.inputMode='numeric';num.maxLength=8;num.placeholder='Type the number';num.setAttribute('aria-label','Door code');
+  const near=Object.entries(L.codes).flatMap(([q,c])=>c.at.map((g,i)=>({q,i,d:p.x==null?0:gap(p,g)}))).sort((a,b)=>a.d-b.d),pick=el('select','codein');pick.setAttribute('aria-label','Which door');pick.append(...[...(p.quest?[]:[['','Which door is it for?']]),...near.map(n=>[n.q+'|'+n.i,doorOf(n.q,n.i)+(inParts(n.q)?', note '+(n.i+1):'')])].map(([v,t])=>{const o=el('option','',t);o.value=v;return o}));pick.value=p.quest?p.quest+'|'+p.part:'';
+  const g=p.quest&&(L.codes[p.quest]?.door||L.codes[p.quest]?.at[p.part]);sel=g?{x:g.x,y:g.y}:p.x!=null?{x:p.x,y:p.y}:null;
+  open(p.code?'Code '+p.code:p.name,(p.quest?doorOf(p.quest,p.part):'Door not known yet')+(p.left?'. From your last raid: a new server can have another code':''),[],[button('btn main',async()=>{const[q,i]=pick.value.split('|'),c=num.value.trim();if(c&&!/^\d{1,8}$/.test(c))return say('Only digits, please.');await setPaper({id,...(c?{code:c}:{}),...(q?{quest:q,part:+i}:{})});say('Saved.');shut()},svg('check',15),'Save'),button('btn',async()=>{await setPaper({id,drop:true});shut()},svg('close',14),'Forget it')]);
+  const im=el('img','paper1');im.src='/paper/'+id+'.jpg';im.alt='The paper as you saw it';$('card').querySelector('.sub').after(im,el('div','codes1',num,pick));draw()}
+const codeLine=p=>button('line code2',()=>openPaper(p.id),chip('lock',p.left?'var(--dim)':'var(--you)'),el('span','',el('b','num',p.code||'Not readable, see the picture'),el('small','',p.quest?doorOf(p.quest,p.part):'Door not known, click to choose'),p.left?el('small','','From your last raid, a new server can have another one'):null),el('span','far',ago(p.at)));
+// The keys you have, and where their doors are: nobody can remember them all.
+const myDoors=()=>myKeys().flatMap(id=>L.key_guide[id].doors.map(i=>({id,i,d:L.doors[i],name:L.key_guide[id].name}))),doorKey=o=>o.d.x+','+o.d.y;
+const usedDoors=()=>Object.fromEntries(Object.entries(load('doorsUsed',{})).filter(([,t])=>Date.now()-t<36e5));       // a door you opened is not brought up again for an hour
+const wayDoors=s=>s?myDoors().filter(o=>s.route.some(p=>!p.been&&gap(p,o.d)<1.5)):[];
+const behind=i=>{const b=L.doors[i].boxes.filter(b=>b.top).map(b=>b.box+(b.n>1?' × '+b.n:''));return b.length?'Likely '+few(b,2):'Ordinary loot'};
+function liveKeys(){const a=$('ask'),p=S?.position;if(!a)return;let e=a.querySelector('.keys1');const off=usedDoors(),l=!p||S.away||S.guess?.flying?[]:myDoors().filter(o=>gap(p,o.d)<1.5&&!off[doorKey(o)]).sort((x,y)=>gap(p,x.d)-gap(p,y.d)).slice(0,2),k=l.map(o=>o.id+o.i).join();
+  if(!l.length){e?.remove();return}
+  if(!e||e.dataset.k!==k){const n=el('div','warn keys1',svg('key',18),el('span','',...l.map(o=>button('',()=>{go(o.d,3);openDoor(o.i)},el('b','','You have the key: '+o.name),el('small','keyfar')))),button('btn',()=>{store('doorsUsed',{...usedDoors(),...Object.fromEntries(l.map(o=>[doorKey(o),Date.now()]))});liveKeys()},svg('check',15),'Opened'));n.dataset.k=k;e?e.replaceWith(n):a.prepend(n);e=n}
+  e.querySelectorAll('.keyfar').forEach((s,j)=>{const o=l[j],c=gap(p,o.d),t=(c<.2?'Right here':far(c)+' '+wayTo(p,o.d))+'. '+behind(o.i);if(s.textContent!==t)s.textContent=t})}
+function liveBody(){liveKeys();const t=document.querySelector('#ask .body .live'),b=S?.body;if(!t||!b)return;const m=Math.max(0,Math.ceil((b.left-(S.now?Date.now()/1000-S.now:0))/60)),p=S.position;
   const s=(b.x==null?'Your body: place not known':p?'Your body: '+far(gap(p,b))+' '+wayTo(p,b):'Your body: cell '+cell(b))+', about '+m+' min left';if(t.textContent!==s)t.textContent=s}
 function liveNext(){liveBody();const n=nextAt,box=$('next');if(!n||box.hidden)return;const f=box.querySelector('.far1'),a=box.querySelector('.dial svg'),p=S.position;if(!f)return;
   const c=p?gap(p,n.at):n.cells,here=c!=null&&c<.35,t=c==null?n.who:here?'You are here':far(c),w=here?'':p?wayTo(p,n.at)+', '+Math.round(bearing(p,n.at))+'°':n.way||'';
@@ -673,6 +712,7 @@ function near2(){const s=picked(),me1=S.position,key=visit;if(!me1||!s)return;fo
   if(!autoOn||S.away||S.guess?.flying||S.order||s.over||editing||finding||routeOff||mode==='team'||mode==='offer'||!$('show').hidden||!$('big').hidden)return;
   const l=ahead(s);if(!l.length)return;const d=p=>gap(me1,p),near=l.reduce((a,p)=>d(p)<d(a)?p:a),p=near!==l[0]&&(d(l[0])>1.5||d(near)<.5)?near:l[0];if(d(p)>1.5||came.has(key(p)))return;
   if(!$('card').hidden){if(!pop1||!auto1||gap(auto1,pop1.p)>.05||performance.now()-touched1<15000)return}
+  if(cv.clientHeight<560)return;           // no room beside the place you walk in: the top bar has the pictures
   came.add(key(p));auto1={x:p.x,y:p.y};openStop(p,l.indexOf(p),false,true)}
 function openStop(p,i,same,auto){if(!auto&&!same)came.add(visit(p));const s=onMap(),l=ahead(s),can=mode!=='team'&&canEdit(s)&&!p.been;if(p.been){pop1=null;bigStop(p,i);return}
   const c=$('card'),n=i+1+gone1(s),f=teamWay(s)?folkAt(s,p):null,ids=p.tasks,from=i?'from stop '+(n-1):s.walk?'from you':'from '+s.lz.name,x=button('x',shut,svg('close',16));x.setAttribute('aria-label','Close');teamCard=false;sel={x:p.x,y:p.y};
@@ -690,12 +730,15 @@ function openStop(p,i,same,auto){if(!auto&&!same)came.add(visit(p));const s=onMa
     el('div','step1',turn(i-1,(a,b)=>'\u2039 '+a+'  '+b),turn(i+1,(a,b)=>a+'  '+b+' \u203a'))));
   c.style.left=c.style.top='';c.hidden=false;c.scrollTop=0;covers();pop1={p:{x:p.x,y:p.y},i,side:same?pop1.side:null,h:same?pop1.h:0,pic:same?pop1.pic:null,key:key1(s,p,i)};
   // the map stays as it is; it only slides when the stop itself is out of sight
-  const a=at(p),b=box1(),m=40;let dx=a[0]<b.l+m?b.l+m-a[0]:a[0]>b.r-m?b.r-m-a[0]:0,dy=a[1]<b.t+m?b.t+m-a[1]:a[1]>b.b-m?b.b-m-a[1]:0;if(!same&&!(auto&&mode==='follow'&&!moved)&&(dx||dy)){free();glide({z:v.z,x:v.x+dx,y:v.y+dy})}else draw();
+  const a=at(p),f2=free2(),b={...box1(),l:f2.l+12,r:f2.r-12},m=40;let dx=a[0]<b.l+m?b.l+m-a[0]:a[0]>b.r-m?b.r-m-a[0]:0,dy=a[1]<b.t+m?b.t+m-a[1]:a[1]>b.b-m?b.b-m-a[1]:0;if(!same&&!(auto&&mode==='follow'&&!moved)&&(dx||dy)){free();glide({z:v.z,x:v.x+dx,y:v.y+dy})}else draw();
   [...$('way').querySelectorAll('li')].forEach(e=>e.classList.remove('sel1'));mark1()}
 let pop1=null;
 const box1=()=>{const f=free1(),W=cv.clientWidth,H=cv.clientHeight;return{l:f.l+12,t:12,r:W-12,b:H-f.b}};
 function mark1(){const k=pop1&&!$('card').hidden&&$('card').classList.contains('pop1')?pop1.i+1+gone1(onMap()):null;for(const e of $('way').querySelectorAll('li'))e.classList.toggle('sel1',k!=null&&!e.matches('.gone')&&e.querySelector('i')?.textContent===String(k))}
-function place1(){const c=$('card');if(!pop1||c.hidden||!c.classList.contains('pop1')||!v)return;const a=at(pop1.p),w=c.offsetWidth,h=c.offsetHeight,b=box1(),n=$('now'),who=$('who'),gap0=34,hit=(x,y)=>e=>{if(!e||!e.offsetWidth)return 0;const q=e.getBoundingClientRect(),o=cv.getBoundingClientRect(),l=q.left-o.left,t=q.top-o.top;return Math.max(0,Math.min(x+w,l+q.width)-Math.max(x,l))*Math.max(0,Math.min(y+h,t+q.height)-Math.max(y,t))};
+const W1=()=>cv.clientWidth;
+function place1(){const c=$('card');main1.classList.toggle('pop2',docked());if(!pop1||c.hidden||!c.classList.contains('pop1')||!v)return;const a=at(pop1.p),w=c.offsetWidth,h=c.offsetHeight,b=box1(),n=$('now'),who=$('who'),gap0=34,hit=(x,y)=>e=>{if(!e||!e.offsetWidth)return 0;const q=e.getBoundingClientRect(),o=cv.getBoundingClientRect(),l=q.left-o.left,t=q.top-o.top;return Math.max(0,Math.min(x+w,l+q.width)-Math.max(x,l))*Math.max(0,Math.min(y+h,t+q.height)-Math.max(y,t))};
+  c.style.maxHeight='';if(docked()){const o=cv.getBoundingClientRect();let top=b.t;for(const e of W1()>1180?[]:[n,who])if(e?.offsetWidth){const q=e.getBoundingClientRect();if(q.right-o.left>b.l-8&&q.left-o.left<b.l+w+8)top=Math.max(top,q.bottom-o.top+8)}
+    if(b.b-top<300)top=b.t;c.style.maxHeight=Math.min(800,b.b-top)+'px';c.style.left=Math.round(b.l)+'px';c.style.top=Math.round(Math.max(top,b.b-c.offsetHeight))+'px';pop1.side=null;return}
   const s=onMap(),pins=[...ahead(s).filter(q=>gap(q,pop1.p)>.05),...(S.position?[S.position]:[])].map(at),cy=Math.max(b.t,Math.min(b.b-h,a[1]-h/2)),cx1=Math.max(b.l,Math.min(b.r-w,a[0]-w/2));
   const ways={r:[a[0]+gap0,cy],l:[a[0]-gap0-w,cy],b:[cx1,a[1]+gap0],t:[cx1,a[1]-gap0-h],c:[b.l,b.b-h],d:[b.l,b.t],e:[b.r-w-($('view').offsetWidth?$('view').offsetWidth+16:0),b.b-h]};
   const cost=([x,y],k)=>(a[0]>x-20&&a[0]<x+w+20&&a[1]>y-20&&a[1]<y+h+20?1e5:0)+(['c','d','e'].includes(k)?300:0)+(x<b.l-1||x+w>b.r+1||y<b.t-1||y+h>b.b+1?1e6:0)+[n,who,$('view'),$('zoom')].reduce((q,e)=>q+hit(x,y)(e),0)*.05+pins.filter(q=>q[0]>x-16&&q[0]<x+w+16&&q[1]>y-16&&q[1]<y+h+16).length*120;
@@ -796,12 +839,12 @@ function lockBox(o,id){const g=o.guide&&L.key_guide[o.guide],w=o.wiki,has=g&&S.h
     w?.opens||d||w?.cell?el('p','',el('b','','Door: '),(w?.opens||'Locked door').replace(/\.$/,'')+(d?', cell '+cell(d):w?.cell?', cell '+w.cell.join(', '):'')):null,
     ...(keyPlaces(o).length?[el('b','','Where to get it'),...keyPlaces(o).map(g=>getRow(g,'key')),getPics(keyPlaces(o).filter(g=>!(g.r>.5)))]:[]),where.length&&(w?.where?.length||!keyPlaces(o).length)?el('p','',where.join('. ')):o.note||keyPlaces(o).length?null:el('p','','Nobody has written down where this key is.'),
     shots([...(w?.spot||[]),...(w?.door||[])],null),g?button('btn',()=>{toMap();openKey(o.guide)},svg('map',14),'Show on map'):null)}
-const locks=id=>{const l=locksOf(id),c=codesOf(id);return[...l.map(o=>lockBox(o,id)),...(c.length?[el('div','lockd',el('h4','',svg('lock',17,'var(--key)'),'A door here needs a code'),...c.flatMap(p=>p.at?[el('p','',el('b','','Door: '),p.opens+(p.door?', cell '+cell(p.door):'')),el('b','','Where to get the code'),...p.at.map(g=>getRow(g,'lock')),getPics(p.at)]:[el('p','',p.text||p.title)]),el('p','','The code is different on every server, so read it there. Pictures of the note are below.'))]:[])]};
+const locks=id=>{const l=locksOf(id),c=codesOf(id);return[...l.map(o=>lockBox(o,id)),...(c.length?[el('div','lockd',el('h4','',svg('lock',17,'var(--key)'),codeNow(id)||'A door here needs a code'),...c.flatMap(p=>p.at?[el('p','',el('b','','Door: '),p.opens+(p.door?', cell '+cell(p.door):'')),el('b','','Where to get the code'),...p.at.map(g=>getRow(g,'lock')),getPics(p.at)]:[el('p','',p.text||p.title)]),el('p','','The code is different on every server, so read it there. Pictures of the note are below.'))]:[])]};
 // The same for one stop: only where the door is. A key no step names is told at the quest's first stop.
 function lockAt(s,p,id){const texts=doAt(s,p,id).map(g=>g.text),here=texts.flatMap(x=>partsOf(id,x)),first=ahead(s).find(r=>r.tasks.includes(id))===p,K=L.howto?.keys||{},named=parts=>new Set(parts.flatMap(q=>q.keys).map(k=>same(K[k]?.name||k))),at=named(here),any=named(allParts(id)),placed=allParts(id).some(q=>q.code&&!extras(id).includes(q));
   const mine=locksOf(id).filter(o=>!o.maybe&&!keyOnWay(o,id)).filter(o=>{const k=same(o.name),d=o.guide?L.key_guide[o.guide].doors.map(i=>L.doors[i]):[];return any.has(k)?at.has(k):d.some(x=>ahead(s).some(r=>r.tasks.includes(id)&&gap(r,x)<1))?d.some(x=>gap(p,x)<1):first});
-  return[...mine.map(o=>(o.guide&&S.have[L.key_guide[o.guide].item]>0?'Take the ':'Needs the ')+o.name),...(!texts.some(x=>/^Get the code/.test(x))&&!stepsOf(id).some(g=>/^Get the code/.test(g.text||'')&&doneHow(id,g)==null&&s.route.some(r=>r.been!==true&&gap(r,g)<.3))&&(here.some(q=>q.code)||!placed&&first&&codesOf(id).length)?['Needs a door code, click for where it is']:[])]}
-const lockWords=id=>[...locksOf(id).filter(o=>!o.maybe).map(o=>(o.guide&&S.have[L.key_guide[o.guide].item]>0?'Take the ':'Needs the ')+o.name),...(codesOf(id).length?['Needs a door code, click for where it is']:[])];
+  return[...mine.map(o=>(o.guide&&S.have[L.key_guide[o.guide].item]>0?'Take the ':'Needs the ')+o.name),...(!texts.some(x=>/^Get the code/.test(x))&&!stepsOf(id).some(g=>/^Get the code/.test(g.text||'')&&doneHow(id,g)==null&&s.route.some(r=>r.been!==true&&gap(r,g)<.3))&&(here.some(q=>q.code)||!placed&&first&&codesOf(id).length)?[needCode(id)]:[])]}
+const lockWords=id=>[...locksOf(id).filter(o=>!o.maybe).map(o=>(o.guide&&S.have[L.key_guide[o.guide].item]>0?'Take the ':'Needs the ')+o.name),...(codesOf(id).length?[needCode(id)]:[])];
 // What the wiki has beyond the steps, and who wrote it.
 const restOf=id=>{const h=H(id),x=extras(id).filter(p=>p.text||p.pics.length);return[...(x.length?[el('div','lead','More about this quest'),...howTo(id,x)]:[]),h?.towns?el('p','sub','Each faction does this one in its own town, so a picture may show another town than yours.'):null,
   h?(()=>{const a=el('a','','From the community wiki, '+h.at);a.href=h.page;a.target='_blank';a.rel='noreferrer';return el('p','sub',a)})():el('p','sub','The wiki has no page for this quest yet, so there are only map pictures.')].filter(Boolean)};
@@ -875,7 +918,7 @@ function newsBar(b){const n=S.news,k=n&&n.at!==newsOff&&S.now-n.at<25?'news'+n.a
 const shareBtn=s=>button('btn',async()=>{const was=stopKey(s),r=await tell('/share',{i:S.plan.stops.findIndex(t=>stopKey(t)===stopKey(s)),region:s.region});if(r&&S.team.on&&was==='held'){pick('shared');await fresh()}say(!r?'That did not work. Try again.':r.sent?'Sent to your team. Once they accept, what one of you changes goes to both.':'Copied. Paste it to your teammate, for example in Discord.')},svg('share',16),'Share route');
 const loadBtn=()=>button('btn',async()=>{if(await tell('/route',{on:true})){pickKey=null;mode='trip';await poll();tab='trip';say('Loaded. This is your teammate\u2019s route.');frame('trip')}else say('No route found. Copy the whole message from your teammate first, then press this again.')},svg('route',16),'Load teammate\u2019s route');
 // The team: who is with you and where they are, live.
-const mateName=(m,l)=>m.name||(l.length>1?'Teammate '+(l.indexOf(m)+1):'Teammate'),mateWay=m=>S.position?far(gap(S.position,m))+' '+['east','north-east','north','north-west','west','south-west','south','south-east'][(Math.round(Math.atan2(m.y-S.position.y,m.x-S.position.x)/(Math.PI/4))+8)%8]+' of you, ':'';
+const mateName=(m,l)=>m.name||(l.length>1?'Teammate '+(l.indexOf(m)+1):'Teammate'),farM=d=>d<1.6?Math.max(1,Math.round(d*97.5))+' m':far(d),mateWay=m=>S.position?farM(gap(S.position,m))+' '+['east','north-east','north','north-west','west','south-west','south','south-east'][(Math.round(Math.atan2(m.y-S.position.y,m.x-S.position.x)/(Math.PI/4))+8)%8]+' of you, ':'';
 const teamDo=(what,yes,no)=>async()=>{const r=await tell('/team',{do:what});await poll();say(r?yes:no||'That did not work. Try again.')};
 // What a quest leads to, and whether it has failed on you.
 const marks=id=>{const t=S.tasks[id],n=S.losses[id]?.[0];return[t.opens?el('span','tag open','Leads to '+t.opens+' more'):null,n?el('span','tag lost','Failed on you '+(n===1?'once':n+' times')):null].filter(Boolean)};
@@ -961,13 +1004,21 @@ const canAdd=s=>!!s&&mode!=='team'&&(canEdit(s)||s.over&&!!s.shared);
 const openAdd=()=>{addOn=true;optsOn=false;routesOf='me';editing=false;drawn='';toDrawer('trip');$('side').scrollTop=0;const f=n=>{addField.focus({preventScroll:true});if(document.activeElement!==addField&&n&&addOn)setTimeout(f,60,n-1)};f(8)};      // the panel has to be in view first
 // One rule for everywhere: what you or your teammate still has to do, at a place that is not on the trip yet.
 const openNow=(s,id)=>{const t=S.tasks[id];return !!s&&t&&t.region!=='Hideout'&&(['active','available','theirs'].includes(t.status)||mateOn(id).length>0)&&!ahead(s).some(p=>p.tasks.includes(id))&&(!spotsOf(t).length&&!!t.about&&!s.route.some(p=>p.been&&p.tasks.includes(id))||spotsOf(t).some(g=>{if(g.x==null||s.route.some(p=>p.been&&p.tasks.includes(id)&&gap(p,g)<.8))return false;const o=openFor(id,g);return t.status==='available'||o.me||o.m.length>0}))};
-const addB=(id,text='Add to my trip')=>{const s=picked();if(!canAdd(s)||!openNow(s,id))return null;const b=button('btn'+(text==='Add'?' add2':' main'),async()=>{b.disabled=true;shut();if(await addTo(id)&&mode==='trip'){moved=false;frame('trip')}},svg('plus',14),text);b.setAttribute('aria-label','Add '+S.tasks[id].name+' to my trip');return b};
+const addB=(id,text='Add to my trip')=>{const s=picked();if(!canAdd(s)||!openNow(s,id))return null;if(asks().some(a=>a.task===id))return el('small','asked1','Your team is being asked');if(asksTeam(s)&&text!=='Add')text='Ask team to add';const b=button('btn'+(text==='Add'?' add2':' main'),async()=>{b.disabled=true;shut();if(await addTo(id)&&mode==='trip'){moved=false;frame('trip')}},svg('plus',14),text);b.setAttribute('aria-label','Add '+S.tasks[id].name+' to my trip');return b};
 function addable(s){const way=ahead(s).length?ahead(s):s.route,rank={active:0,theirs:1,available:2};return Object.entries(S.tasks).filter(([id])=>openNow(s,id))
   .map(([id,t])=>({id,t,d:Math.min(...(spotsOf(t).length?spotsOf(t):[t.about]).map(g=>Math.min(...way.map(p=>gap(p,g))))),r:rank[t.status]??1})).sort((a,b)=>guess(a.t)-guess(b.t)||(a.r===2)-(b.r===2)||a.d-b.d)}
+let addLoot=false;
+const lootable=s=>{const way=ahead(s).length?ahead(s):s.route;return(L.places||[]).filter(p=>!ahead(s).some(q=>q.tasks.includes(p.id))).map(p=>({p,d:Math.min(...way.map(q=>gap(q,p)))})).sort((a,b)=>a.d-b.d)};
+const askB=(id,cls='btn')=>{if(asks().some(a=>a.task===id))return el('small','asked1','Asked');const s=picked(),b=button(cls,async()=>{b.disabled=true;if(await addTo(id)&&mode==='trip'){moved=false;frame('trip')}},svg('plus',13),asksTeam(s)?'Ask':'Add');b.setAttribute('aria-label',(asksTeam(s)?'Ask your team to add ':'Add ')+whatIs(id));return b};
 function addBox(s){const box=el('div','add1'),list=el('ul'),M=id=>mateOn(id)[0],all1=addable(s);
-  const fill=()=>{const w=addField.value.trim().toLowerCase(),l=w?all1.filter(q=>(q.t.name+' '+q.t.vendor+' '+region(q.t.region)).toLowerCase().includes(w)):all1,show2=addMany||w?l.slice(0,40):l.slice(0,5);
+  const seg=el('div','seg1 two1',...[[false,'Quests'],[true,'Loot places']].map(([k,t])=>{const b=button('',()=>{addLoot=k;addMany=false;addField.value='';drawn='';side()},el('b','',t));b.setAttribute('aria-pressed',addLoot===k);return b}));box.append(seg);
+  if(asksTeam(s))box.append(el('p','hint1','Your team is asked first. It is added when most of you say yes.'));
+  const loots=()=>{const w=addField.value.trim().toLowerCase(),all2=lootable(s).filter(q=>!w||(q.p.name+' '+region(q.p.region)).toLowerCase().includes(w)),l=addMany||w?all2.slice(0,60):all2.slice(0,5);
+    list.replaceChildren(...l.map(q=>{const x=button('',()=>{free();go(q.p,2.6)},el('b','',q.p.name),el('small','',far(q.d)+' from your way, '+count1(q.p.n,'container')+(q.p.locked?', '+q.p.locked+' locked':'')),kindsRow(q.p.kinds));x.title='Show it on the map';return el('li','',x,askB(q.p.id))}),...(!all2.length?[el('li','',el('small','','No loot place like that.'))]:[]),...(!w&&all2.length>5?[button('text',()=>{addMany=!addMany;fill()},addMany?'Show fewer':'Show all '+all2.length)]:[]))};
+  addField.placeholder=addLoot?'Search a loot place':'Search a quest, place or trader';
+  const fill=()=>{if(addLoot)return loots();const w=addField.value.trim().toLowerCase(),l=w?all1.filter(q=>(q.t.name+' '+q.t.vendor+' '+region(q.t.region)).toLowerCase().includes(w)):all1,show2=addMany||w?l.slice(0,40):l.slice(0,5);
     list.replaceChildren(...show2.map(q=>{const near=spotsOf(q.t).reduce((a,g)=>{const d=Math.min(...s.route.map(p=>gap(p,g)));return d<a[0]?[d,g]:a},[1e9,null])[1],who=q.t.status==='available'&&!M(q.id)?el('em','','Accept first, from '+q.t.vendor):q.t.status!=='active'?el('i','','Your teammate\u2019s'):'Yours';if(who instanceof Node&&M(q.id))who.style.setProperty('--c',mateCol(M(q.id)));
-      const b=button('btn',async()=>{b.disabled=true;if(await addTo(q.id)&&mode==='trip'){moved=false;frame('trip')}},svg('plus',13),'Add');b.setAttribute('aria-label','Add '+q.t.name);return el('li','',(()=>{const x=button('',()=>{free();go(near,2.2)},el('b','',q.t.name),el('small','',who,', '+(guess(q.t)?'found anywhere':far(q.d)+' from your way')));x.title='Show it on the map';return x})(),b)}),
+      const b=askB(q.id);return el('li','',(()=>{const x=button('',()=>{free();go(near,2.2)},el('b','',q.t.name),el('small','',who,', '+(guess(q.t)?'found anywhere':far(q.d)+' from your way')));x.title='Show it on the map';return x})(),b)}),
       ...(!l.length?[el('li','',el('small','',w?'No quest like that with a place on the map.':'Every quest with a place on the map is on your trip already.'))]:[]),...(!w&&l.length>5?[button('text',()=>{addMany=!addMany;fill()},addMany?'Show fewer':'Show all '+l.length)]:[]))};
   addField.oninput=fill;addField.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){addOn=false;addField.value='';side()}};fill();box.append(addField,list);return box}
 // A small picture of a route: the real map under it, its way, stops and landing zones. Drawn once, one per frame, then kept.
@@ -1076,7 +1127,7 @@ const view={
     mateQuests().length?button('btn wide',()=>{questsOf='team';toDrawer('tasks')},svg('task',15),'See '+(l.length>1?'everyone\u2019s':'both your')+' quests'):null,
     ...freshList(),sentLine(),
     el('div','acts',button('btn main',teamDo('copy','Invite copied. Paste it to your teammate.'),svg('share',16),'Copy invite'),button('btn',teamDo('leave','You left the team.'),svg('close',14),'Leave team')),...note]},
- bring(){const s=picked();return s?[el('p','sub','For your trip to '+region(s.region)+'.'),packBox(s),button('btn wide',()=>toDrawer('trip'),svg('route',15),'Show the route')]:[empty('No trip yet','Open your map in the game once. Then this lists what to take with you.')]},
+ bring(){const s=picked();return s?[el('p','sub','For your trip to '+region(s.region)+'.'),packBox(s),...(w=>w.length?[el('h2','','Your keys for doors on the way'),...[...new Set(w.map(o=>o.id))].map(id=>keyLine(id))]:[])(wayDoors(s)),button('btn wide',()=>toDrawer('trip'),svg('route',15),'Show the route')]:[empty('No trip yet','Open your map in the game once. Then this lists what to take with you.')]},
  trip(){return routeTab(view.way1())},
  way1(){
   const s=picked(),out=[];
@@ -1090,7 +1141,7 @@ const view={
   const ask1=S.unsure?el('div','warn',svg('map',17),el('span','','You died or travelled. Open your map once, so failed quests drop out here.')):
     s.over?el('div','warn',svg('check',17),el('span','','You have been to every stop here. Fly out and hand in what you have, or pick another trip above.')):
     elsewhere(s)||didYou()||shorter(s)||asking(s)||(more?el('div','warn',svg('route',17),el('span','',(more.region===s.region?'Another trip to ':'A trip to ')+region(more.region)+' would now get you more.'),button('btn',()=>takeTrip(more),'Switch')):null);
-  $('ask').replaceChildren(...[...sick(),bodyBox(),listBox(),said?el('p','',said):null,sentLine(),ask1].filter(Boolean));liveBody();
+  $('ask').replaceChildren(...[...sick(),paperBox(),bodyBox(),listBox(),said?el('p','',said):null,sentLine(),ask1].filter(Boolean));liveBody();
   // The way: what to do at each stop, and how far it is from the one before.
   const leg=(cls,act,mark,title,sub,dist,...extra)=>{const pic1=extra[0]instanceof Image?extra.shift():null,d=dist?el('span','far',dist):'';return button('leg'+cls+(pic1?' pic1':''),act,mark,el('div','',el('b','',cls.includes('been')||!pic1?title:hi(title)),sub?el('span','',sub):null,...extra),pic1?el('div','ph1',pic1,d):d)},heli=()=>chip('heli','var(--you)','i');
   const hopLeg=h=>leg('',()=>{moved=true;glide(fitTo([h.from,h.to]));controls()},heli(),'Fly from '+h.from.name+' to '+h.to.name,'Saves a long walk of '+far(h.straight)+'. '+(whoHas(h.to)||CALL)+'.',far(h.from.cells));
@@ -1133,7 +1184,7 @@ const view={
   const main2=onIt(s)||!s.over&&plain?tripBtn(s):null,edit2=canEdit(s)?()=>{editing=!editing;side()}:null,pick2=f=>()=>{optsOn=false;f()};
   const opts=[onIt(s)&&!b?.regear?['bag','Unload / Regear','Go by the nearest outpost first, then on with your quests',()=>regear({do:'go'})]:null,edit2?['route','Change this route','Order, skip or add stops, other landing zone',edit2]:null,s.shared&&alongName()&&along().length>=S.team.mates.length?null:['share','Send to your teammate',S.team.on?'Once they accept, you both get every change':'Copies it, so you can paste it',()=>send.onclick()],S.undo&&canEdit(s)?['undo1','Undo the last change','Back to how the route was before',undo]:null,s.shared&&!onIt(s)?['close','Remove this route','Back to your own trips',async()=>{await tell('/route',{on:false});pickKey=null;drawn='';poll()}]:null,
     ['find',autoOn?'Stop opening stops by themselves':'Open stops by themselves',autoOn?'Now a stop opens with its pictures when you get close':'With its pictures, when you get close',()=>{autoOn=!autoOn;store('autoOn',autoOn);side()}]].filter(Boolean);
-  const plusB=canAdd(s)?button('btn plus1',()=>{if(addOn){addOn=false;side()}else openAdd()},svg('plus',15),'Add quest'):null;plusB?.setAttribute('aria-expanded',addOn);
+  const plusB=canAdd(s)?button('btn plus1',()=>{if(addOn){addOn=false;side()}else openAdd()},svg('plus',15),'Add stop'):null;plusB?.setAttribute('aria-expanded',addOn);
   const optB=button('btn opt1',()=>{optsOn=!optsOn;addOn=false;side()},'Options',svg('down',14));optB.setAttribute('aria-expanded',optsOn);
   const menu2=optsOn?el('div','menu1',...opts.map(([i,t,u,f])=>button('',pick2(f),svg(i==='undo1'?'back':i,18),el('span','',el('b','',t),el('small','',u))))):null;
   if(!plain)out.push(el('div','rhead',el('b','','Change your route'),button('btn main',()=>{editing=false;side()},svg('check',16),'Done')));
@@ -1173,8 +1224,8 @@ const view={
   const c=S.checks,pr=S.practice,n1=S.learned,pc=v=>Math.round(v*100)+'%';
   add('follow','me','var(--you)','How well it follows you',c.length?'Off by '+c.at(-1)[0]+' m at your last map check':'Open your map now and then',()=>[el('p','sub',c.length?'At your last map check'+(c.length>1?'s':'')+' the estimate was off by '+c.map(x=>x[0]+' m').join(', ')+'.':'Between map checks your dot is estimated from the compass and your steps. Open your map now and then, and always after a flight.'),
     el('p','sub',n1.walks<n1.need?'It learns how you move from every walk between two map checks: '+n1.walks+' of '+n1.need+' so far.':n1.on?'Learned from your last '+n1.walks+' walks: usually '+pc(n1.score[1])+' of the way off, '+pc(n1.score[0])+' without what it learned.':n1.score?'It has '+n1.walks+' of your walks to learn from. Your overall speed still works best, about '+pc(n1.score[0])+' of the way off, so it uses that.':'It has '+n1.walks+' of your walks to learn from.'),
-    pr.mb||pr.on?el('p','sub',pr.full?'Practice pictures are full ('+pr.mb+' MB) and have stopped.':pr.on?'Saving small practice pictures on this PC, '+pr.mb+' of '+pr.limit+' MB.':'Practice pictures are off.'):null,
-    pr.full?null:button('btn',async()=>{await fetch('/practice',{method:'POST',headers:{'X-Helper':'1'},body:JSON.stringify({on:!pr.on})});drawn='';poll()},pr.on?'Stop saving pictures':'Save practice pictures')]);
+    pr.mb||pr.on?el('p','sub',pr.full?'The raid recording is full ('+pr.mb+' MB) and has stopped.':pr.on?'Recording your raids to test the tracker, '+pr.mb+' of '+pr.limit+' MB. It stays on this PC.':'The raid recording is off.'):null,
+    pr.full?null:button('btn',async()=>{await fetch('/practice',{method:'POST',headers:{'X-Helper':'1'},body:JSON.stringify({on:!pr.on})});drawn='';poll()},pr.on?'Stop recording':'Record raids')]);
   out.push(el('h4','part1','Good to know for this trip'),list);
   return out},
  tasks(){
@@ -1241,12 +1292,15 @@ const view={
   return out},
  keys(){
   const out=[],K=Object.entries(L.key_guide),worth=k=>k.doors.reduce((a,i)=>a+L.doors[i].boxes.reduce((n,b)=>n+(b.top?b.n*(b.kind==='weapons'||b.kind==='gear'?3:b.kind==='valuables'?2:1):0),0),0);
-  out.push(el('h2','','Keys and what they open'));const p=el('p','sub','Best first. Click a key to mark its door and every place it can come from. Chests listed are the ones standing right beside the door, so they are likely behind it, not confirmed.');p.style.marginBottom='10px';out.push(p);
+  out.push(el('h2','','Door codes'));if(S.papers?.length)out.push(...S.papers.map(codeLine));else{const q=el('p','sub','Point at a paper in the game and read it. Its code and its door are then kept here.');q.style.marginBottom='18px';out.push(q)}
+  const own=myKeys().sort((a,b)=>doorGap(a)-doorGap(b)),p=el('p','sub',own.length?'Nearest door first, and green on your map. The helper tells you when you are close to one.':'Point at a key in your locker or bag and it is remembered here with its door. You can also click a key below and say that you have it.');p.style.marginBottom='10px';
+  out.push(el('h2','','Your keys ('+own.length+')'),p,...own.map(id=>keyLine(id)));
+  if(own.length){const q=el('p','sub','Missing one? Point at it in your locker or bag, or click it below.');q.style.margin='8px 0 4px';out.push(q)}
   const block=(h,list)=>{if(!list.length)return;if(h)out.push(el('h2','',h));for(const[id]of list)out.push(keyLine(id))};
   const sorted=K.sort((a,b)=>worth(b[1])-worth(a[1])||a[1].name.localeCompare(b[1].name)),mine=([,k])=>S.have[k.item]>0;
-  const quest=([id])=>Object.values(S.tasks).filter(t=>t.status==='active'&&t.keys.includes(id)).map(t=>t.name),q=sorted.filter(k=>quest(k).length);
-  if(q.length){out.push(el('h2','','For quests you are on'));for(const k of q)out.push(keyLine(k[0],'For '+quest(k).join(' and ')))}
-  block('Keys you have',sorted.filter(k=>mine(k)&&!q.includes(k)));const rest=sorted.filter(k=>!mine(k)&&!q.includes(k));
+  const quest=([id])=>Object.values(S.tasks).filter(t=>t.status==='active'&&t.keys.includes(id)).map(t=>t.name),q=sorted.filter(k=>quest(k).length&&!mine(k));
+  if(q.length){out.push(el('h2','','Missing for quests you are on'));for(const k of q)out.push(keyLine(k[0],'For '+quest(k).join(' and ')))}
+  out.push(el('h2','','Keys to find, best first'));const rest=sorted.filter(k=>!mine(k)&&!q.includes(k));
   block('Top chests by the door',rest.filter(([,k])=>worth(k)));block('Only ordinary loot by the door',rest.filter(([,k])=>k.doors.length&&!worth(k)));block('Door not on record',rest.filter(([,k])=>!k.doors.length));
   return out},
  lz(){
@@ -1258,7 +1312,10 @@ const view={
 const live=()=>S.fights.filter(f=>S.now-f.last<600),nearRegion=p=>region(Object.entries(L.regions).sort((a,b)=>gap(a[1],p)-gap(b[1],p))[0][0]);
 const keyNames=i=>L.doors[i].keys.map(k=>L.key_guide[k].name).join(' or ');
 const sourceText=s=>{const w=s.what.replace(/\b(YBL|RLSL|FN)(\d)/g,'$1-$2');return s.kind==='camp'?'Enemies: '+w:s.kind==='box'?'In a container: '+w:'Lying around near '+w};
+const doorGap=id=>Math.min(...L.key_guide[id].doors.map(i=>S.position?gap(S.position,L.doors[i]):0),999);
 function keyLine(id,why){
+  if(hasKey(id)){const k=L.key_guide[id],ds=k.doors.map(i=>L.doors[i]),d=ds.length&&(S.position?ds.reduce((a,b)=>gap(S.position,b)<gap(S.position,a)?b:a):ds[0]),q=Object.values(S.tasks).filter(t=>t.status==='active'&&t.keys.includes(id)).map(t=>t.name);
+    return button('line mine1',()=>openKey(id),chip('key','var(--you)'),el('span','',el('b','',k.name),el('small','',d?(ds.length>1?ds.length+' doors, nearest in ':'Door in ')+(region(d.region)||nearRegion(d))+', cell '+cell(d):'Its door is not on record'),q.length?el('small','','For '+q.join(' and ')):null,kindsRow(keyLoot(id))),el('span','far',d&&S.position?far(gap(S.position,d)):''))}
   const k=L.key_guide[id],kinds={};for(const i of k.doors)for(const b of L.doors[i].boxes)if(b.top)kinds[b.kind]=(kinds[b.kind]||0)+b.n;
   const from=[...k.sources.map(sourceText),...k.quests.map(q=>'Task: '+q)],b=button('line',()=>openKey(id),chip('key','var(--key)'),
     el('span','',el('b','',k.name),el('small','',why||(from[0]||'No known place to get it')+(from.length>1?', and '+(from.length-1)+' more':'')),kindsRow(kinds)),el('span','far',S.have[k.item]>0?'You have it':''));
@@ -1271,7 +1328,7 @@ function free1(){const l=main1.classList.contains('side')?parseFloat(getComputed
 const main1=document.querySelector('main');
 // You and your teammates in one small box.
 const ends=document.querySelector('.h-side.end');
-function whoBox(){const b=$('who'),p=S.position,l=S.team.on?S.team.mates.filter(m=>m.placed):[];b.hidden=atHome();const box=el('div','mates',...(p?[el('div','',(()=>{const b=el('b','','You');b.style.color=YOU;return b})(),' near '+nearRegion(p))]:[]),...l.map(m=>el('div','m',(()=>{const b=el('b','',mateName(m,S.team.mates));b.style.color=mateCol(m.id);return b})(),' '+(p?far(gap(p,m))+' '+wayTo(p,m):'near '+nearRegion(m)))));if(joined()>=0&&!teamWay(picked()))box.append(button('btn main',lookJoin,svg('route',15),'Join both routes'));else if(S.team.mates.length&&teamRoutes().length&&!teamWay(picked())&&mode!=='team')box.append(button('btn',()=>{teamAt=0;sel=null;frame('team')},svg('route',15),'Routes for both ('+teamRoutes().length+')'));
+function whoBox(){const b=$('who'),p=S.position,l=S.team.on?S.team.mates.filter(m=>m.placed):[];b.hidden=atHome();const box=el('div','mates',...(p?[el('div','',(()=>{const b=el('b','','You');b.style.color=YOU;return b})(),' near '+nearRegion(p))]:[]),...l.map(m=>el('div','m',(()=>{const b=el('b','',mateName(m,S.team.mates));b.style.color=mateCol(m.id);return b})(),' '+(p?farM(gap(p,m))+' '+wayTo(p,m):'near '+nearRegion(m)))));if(joined()>=0&&!teamWay(picked()))box.append(button('btn main',lookJoin,svg('route',15),'Join both routes'));else if(S.team.mates.length&&teamRoutes().length&&!teamWay(picked())&&mode!=='team')box.append(button('btn',()=>{teamAt=0;sel=null;frame('team')},svg('route',15),'Routes for both ('+teamRoutes().length+')'));
   if(teamWay(onMap())){const k1=(c,t)=>{const i=el('i');i.style.setProperty('--pc',split(c));return el('span','',i,t)};box.append(el('div','key',k1([YOU],'You'),...S.team.mates.map(m=>k1([mateCol(m.id)],mateName(m,S.team.mates))),k1([YOU,mateCol(S.team.mates[0]?.id)],S.team.mates.length>1?'Shared':'Both')))}
   if(ends.parentNode!==b)b.replaceChildren(box,ends);else b.firstChild.replaceWith(box)}
 function covers(){const h=$('way').offsetHeight,t=$('who').offsetHeight;main1.style.setProperty('--b',(h?h+12:0)+'px');main1.style.setProperty('--t',(t?t+12:0)+'px');main1.classList.toggle('side',(drawer||!$('card').hidden&&!$('card').classList.contains('pop1'))&&!atHome())}
@@ -1304,6 +1361,7 @@ const world=p=>{const a=L.align.affine,k=MW/L.align.size[0];return[(a[0][0]*p.x+
 const at=p=>{const w=world(p);return[v.x+w[0]*v.z,v.y+w[1]*v.z]};
 const minZoom=()=>Math.max(.2,.7*Math.min(cv.clientWidth/MW,cv.clientHeight/MH));
 function clamp(t){const W=cv.clientWidth,H=cv.clientHeight,w=MW*t.z,h=MH*t.z;const f=free1();t.x=w<W-f.l-f.r?f.l+(W-f.l-f.r-w)/2:Math.min(f.l,Math.max(W-f.r-w,t.x));t.y=h<H-f.t-f.b?f.t+(H-f.t-f.b-h)/2:Math.min(f.t,Math.max(H-f.b-h,t.y));return t}
+const mid2=()=>{const f=free2();return[(f.l+f.r)/2,(f.t+f.b)/2]};
 const mid1=()=>{const f=free1();return[(f.l+cv.clientWidth-f.r)/2,(f.t+cv.clientHeight-f.b)/2]};
 function glide(t){clamp(t);cancelAnimationFrame(anim);if(!v||matchMedia('(prefers-reduced-motion:reduce)').matches||document.hidden){v=t;draw();return}
   const a={...v},t0=performance.now(),W=cv.clientWidth/2,H=cv.clientHeight/2;
@@ -1311,18 +1369,32 @@ function glide(t){clamp(t);cancelAnimationFrame(anim);if(!v||matchMedia('(prefer
   const step=n=>{const k=Math.min(1,(n-t0)/280),e=1-(1-k)**3,z=a.z*(t.z/a.z)**e,x=ca[0]+(cb[0]-ca[0])*e,y=ca[1]+(cb[1]-ca[1])*e;v={z,x:W-x*z,y:H-y*z};draw();if(k<1)anim=requestAnimationFrame(step);else{v=t;draw()}};anim=requestAnimationFrame(step)}
 function fitTo(points,most=3){const f=free1();const q=points.map(world),xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),W=cv.clientWidth-f.l-f.r,H=cv.clientHeight-f.t-f.b,x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   const z=Math.max(minZoom(),Math.min(most,(W-170)/Math.max(x1-x0,60),(H-80)/Math.max(y1-y0,60)));return{z,x:f.l+W/2-z*(x0+x1)/2,y:f.t+H/2-z*(y0+y1)/2}}
+// Close quarters: your squad is near, so the map comes in close enough to tell who is where. It goes back once you split up.
+let tightAt=0,tightIn=0,tight=null,tightK=load('tightK',1);const CLOSE=24;
+function tighten(){const p=S?.position,l=!p||S.away||S.guess?.flying||S.guess?.lost?[]:(mates||S.team).mates.filter(m=>m.placed&&!m.lost&&m.quiet<=20).map(m=>gap(p,mateAt[m.id]||m)).filter(d=>d<(tight?1.7:1.3));
+  if(!l.length){if(tight){tight=null;still='';controls()}return}
+  const f=free2(),room=Math.min(f.r-f.l,f.b-f.t)/2-46,d=Math.max(.3,...l)*1.15,z=Math.max(6,Math.min(CLOSE,room/d/world1()));
+  if(!tight&&mode!=='follow'&&performance.now()-touched>1e4){moved=false;sel=null;mode='follow';controls()}       // you are walking, hands off the helper: the map goes with you
+  // The zoom holds still: out only when somebody would leave the picture, in only when all stayed close for a while.
+  const n1=performance.now();if(!tight){tight=z;tightAt=n1;tightIn=0;still='';controls();return}
+  if(z<tight*.8){tight=z*.92;tightAt=n1;tightIn=0;still=''}else if(z>tight*1.5){tightIn=tightIn||n1;if(n1-tightIn>5000&&n1-tightAt>8000){tight=z*.92;tightAt=n1;tightIn=0;still=''}}else tightIn=0}
+const world1=()=>{const a=world({x:100,y:0}),b=world({x:101,y:0});return b[0]-a[0]};
+const closeZ=()=>tight?Math.max(2,Math.min(CLOSE,tight*tightK)):null,closeNow=()=>!!tight&&mode==='follow'&&!moved;
+// The free part of the map while you walk: the card of a stop stands beside it, never over the place you are in.
+function free2(){const f=free1(),W=cv.clientWidth,c=$('card'),r=docked()?c.offsetWidth+24:0;return{l:f.l+(r&&W-f.r-f.l-r>260?r:0),t:f.t,r:W-f.r,b:cv.clientHeight-f.b}}
+const docked=()=>!!pop1&&!$('card').hidden&&$('card').classList.contains('pop1');
 let followZ=load('followZ',5),me=null,shown=null,trail=[],began=false;
-function target(){const s=onMap();if(mode==='follow'&&S.position&&S.guess?.flying?.x!=null)return flightView();if(mode==='follow'&&S.position){const w=world(S.position),z=rich!=null?Math.max(followZ,8):followZ;const c=mid1();return{z,x:c[0]-w[0]*z,y:c[1]-w[1]*z}}if(mode==='mine'){const q=Object.entries(S.tasks).filter(([i,t])=>t.status==='active'||mateOn(i).length).map(([,t])=>t).flatMap(t=>spotsOf(t).length?spotsOf(t):t.about?[t.about]:[]);if(q.length)return fitTo([...q,...(s?s.route:[]),...(S.position?[S.position]:[])])}
+function target(){const s=onMap();if(mode==='follow'&&S.position&&S.guess?.flying?.x!=null)return flightView();if(mode==='follow'&&S.position){const w=world(S.position),z=closeZ()??(rich!=null?Math.max(followZ,8):followZ);const c=mid2();return{z,x:c[0]-w[0]*z,y:c[1]-w[1]*z}}if(mode==='mine'){const q=Object.entries(S.tasks).filter(([i,t])=>t.status==='active'||mateOn(i).length).map(([,t])=>t).flatMap(t=>spotsOf(t).length?spotsOf(t):t.about?[t.about]:[]);if(q.length)return fitTo([...q,...(s?s.route:[]),...(S.position?[S.position]:[])])}
   return (mode==='trip'||teamMode())&&s?fitTo([...s.route,s.lz,s.out,...(s.leave&&S.position?[s.leave,S.position]:[]),...(S.position&&gap(S.position,s.lz)<12?[S.position]:[])]):fitTo([...L.lz,...L.top_loot,...(L.bases||[]),...S.plan.stops.map(q=>({x:q.x,y:q.y}))])}
 function frame(m){if(['trip','team','offer'].includes(m))routeOff=false;mode=m;moved=false;if(m==='team')openTeam();else if(m==='offer')openOffer();else if(teamCard)shut();controls();glide(target())}
 function free(){if(!moved){moved=true;controls()}}
 function go(p,z){if(atHome()){homeOff=true;side();controls()}free();const w=world(p),t=Math.max(v.z,z||0);sel={x:p.x,y:p.y};const c=mid1();glide({z:t,x:c[0]-w[0]*t,y:c[1]-w[1]*t})}
-function zoomAt(f,mx,my,smooth){if(mode==='follow'&&!moved){followZ=Math.min(9,Math.max(1,followZ*f));store('followZ',followZ);v=clamp(target());draw();return}free();const z=Math.min(9,Math.max(minZoom(),v.z*f)),k=z/v.z,t={z,x:mx-(mx-v.x)*k,y:my-(my-v.y)*k};if(smooth)glide(t);else{cancelAnimationFrame(anim);v=clamp(t);draw()}}
+function zoomAt(f,mx,my,smooth){if(mode==='follow'&&!moved&&tight){tightK=Math.max(.3,Math.min(3,closeZ()*f/tight));store('tightK',tightK);v=clamp(target());draw();return}if(mode==='follow'&&!moved){followZ=Math.min(9,Math.max(1,followZ*f));store('followZ',followZ);v=clamp(target());draw();return}free();const z=Math.min(9,Math.max(minZoom(),v.z*f)),k=z/v.z,t={z,x:mx-(mx-v.x)*k,y:my-(my-v.y)*k};if(smooth)glide(t);else{cancelAnimationFrame(anim);v=clamp(t);draw()}}
 
 // Nearby containers join into one marker; the joining distance is fixed on screen.
 function group(){
-  const src=finding?finding.spots.map(p=>({...p,kind:'find',box:p.what})):[...L.top_loot.filter(l=>on[l.kind]),...(on.locks?L.doors.map((d,i)=>({x:d.x,y:d.y,door:i})):[])];
-  const zoom=Math.round(Math.log2(v.z)*4)/4,key=zoom+(finding?finding.id:KINDS.map(k=>+on[k[0]]).join('')+(+on.locks));
+  const src=finding?finding.spots.map(p=>({...p,kind:'find',box:p.what})):[...L.top_loot.filter(l=>on[l.kind]),...(on.locks?L.doors.map((d,i)=>({x:d.x,y:d.y,door:i})).filter(d=>!L.doors[d.door].keys.some(hasKey)):[])];
+  const zoom=Math.round(Math.log2(v.z)*4)/4,key=zoom+(finding?finding.id:KINDS.map(k=>+on[k[0]]).join('')+(+on.locks)+myKeys().length);
   if(key===clusterKey)return clusters;
   const R=(finding?26:32)/2**zoom,out=[];
   for(const p of src){const w=world(p);let best=null,bd=R;for(const c of out){const d=Math.hypot(c.wx-w[0],c.wy-w[1]);if(d<bd){bd=d;best=c}}
@@ -1392,7 +1464,7 @@ const teamRoutes=()=>routeLen==='any'?S.plan.together?.routes||[]:sizedOf('team'
 let offerId=null;const teamMode=()=>mode==='team'||mode==='offer',offers=()=>S.plan.offers||[],offer=()=>offers().find(o=>o.id===offerId)||null;
 const offerFrom=o=>{const l=S.team.mates,m=l.find(m=>m.id===o.who);return m&&(m.name||l.length>1)?mateName(m,l):l.length>1?'A teammate':'Your teammate'};
 const offerSum=o=>ahead(o).length+(ahead(o).length===1?' stop, ':' stops, ')+far(walkOf(o))+' on foot';
-function offerBar(){const o=offers()[0],b=$('offer'),k=o&&!(mode==='offer'&&teamCard)?o.id+offerSum(o)+offers().length:'';if(!o)return newsBar(b);b.hidden=!k;if(!k||b.dataset.k===k)return;b.dataset.k=k;
+function offerBar(){if(askBar($('offer')))return;const o=offers()[0],b=$('offer'),k=o&&!(mode==='offer'&&teamCard)?o.id+offerSum(o)+offers().length:'';if(!o)return newsBar(b);b.hidden=!k;if(!k||b.dataset.k===k)return;b.dataset.k=k;
   b.replaceChildren(el('span','',el('b','',offerFrom(o)+' suggests a route: '+region(o.region)),el('small','',offerSum(o)+'. Yours stays until you accept'+(offers().length>1?'. '+(offers().length-1)+' more after this':''))),
     button('btn main',()=>{offerId=o.id;frame('offer');offerBar()},svg('map',15),'Preview'),button('btn',()=>answerOffer(o,true),'Accept'),button('btn',()=>answerOffer(o,false),'Decline'))}
 function openOffer(){const o=offer(),c=$('card'),top=teamCard?c.scrollTop:0;if(!o)return;const mine=picked(),ids=[...new Set(o.route.flatMap(p=>p.tasks))],of=t=>S.tasks[t].status==='active'?'you are on it':S.tasks[t].status==='available'?'you can accept it':['done','failed','off'].includes(S.tasks[t].status)?'not on your map any more':'not on your list';
@@ -1510,6 +1582,8 @@ function draw0(){
     if(c.doors.length)keyMark(x-r*.8,y+r*.8,7.5,0);
     const one1=c.pts.find(p=>p.door==null);
     block(x,y,r);hits.push({k,x,y,r:r+4,tip:[c.n===1?one1.box:c.n+(finding?' possible spots':' top containers'),c.doors.length?c.doors.length+(c.doors.length>1?' locked doors here':' locked door here'):c.n===1?'Cell '+cell(one1):'Click to open'],act:()=>openCluster(c)})}
+  if(!finding)for(const o of myDoors()){const p=at(o.d),k='d'+o.i;if(!inside(p)||quiet&&!(S.position&&gap(S.position,o.d)<3)&&!now?.route?.some(q=>!q.been&&gap(q,o.d)<1.5))continue;      // the doors you can open
+    const r=lit(k)?14:12;badge(p[0],p[1],r,'#5fe08f','key',{ink:'#07140b'});block(p[0],p[1],r);hits.push({k,x:p[0],y:p[1],r:r+4,tip:['You have the key',o.name],act:()=>openDoor(o.i)});if(px>60)labels.push({t:o.name,x:p[0],y:p[1],rx:16,ry:15,c:'#8ff0b3',f:'600 13px Bahnschrift',pr:3})}
   if(finding&&finding.key)for(const i of L.key_guide[finding.key].doors){const p=at(L.doors[i]);if(!inside(p))continue;keyMark(p[0],p[1],lit('d'+i)?16:14,0);block(p[0],p[1],15);hits.push({k:'d'+i,x:p[0],y:p[1],r:18,tip:['The door','Cell '+cell(L.doors[i])],act:()=>openKey(finding.key)});labels.push({t:'Door',x:p[0],y:p[1],rx:18,ry:17,c:'#f3ead2',f:'600 14px Bahnschrift',pr:-1})}
 
   // landing zones: on a trip also the ones close to its stops, small, so you see where you could fly from
@@ -1598,18 +1672,22 @@ function draw0(){
     shadow(1);cx.fillStyle='#0b1012';cx.fillRect(p[0]-8,p[1]-8,16,16);shadow(0);cx.fillStyle=c;cx.fillRect(p[0]-6.5,p[1]-6.5,13,13);cx.beginPath();cx.moveTo(p[0]-5,p[1]-5);cx.lineTo(p[0]+5,p[1]+5);cx.moveTo(p[0]+5,p[1]-5);cx.lineTo(p[0]-5,p[1]+5);cx.lineWidth=1.4;cx.strokeStyle='#0b1012';cx.stroke();cx.globalAlpha=1;block(p[0],p[1],9);
     const k='pal'+f.id;if(lit(k)||px>60&&f.ago<20)labels.push({t:(f.kind==='green'?'Squad':'Friendly')+(S.position?', '+far(gap(S.position,s)):''),x:p[0],y:p[1],rx:12,ry:11,c:f.kind==='green'?'#8ff0a4':'#8fc4ff',f:'600 12.5px Bahnschrift',pr:3});
     hits.push({k,x:p[0],y:p[1],r:11,tip:[f.kind==='green'?'Someone in your squad':'Friendly player of your faction',(f.ago<4?'In sight now':'Last seen '+Math.round(f.ago)+' s ago')+', within about '+Math.max(5,Math.round(f.off/5)*5)+' m'],act:null})}
+  if(closeNow()&&S.position){const c=at(S.position);cx.textAlign='center';cx.textBaseline='middle';                     // rings around you, and how far each of them is
+    for(const r of px>330?[10,25,50]:[25,50,100]){const q=r/97.5*px;if(q<34||q>Math.max(W,H))continue;cx.beginPath();cx.arc(c[0],c[1],q,0,7);cx.lineWidth=4;cx.strokeStyle='#0009';cx.stroke();cx.lineWidth=1.3;cx.strokeStyle='#ffffff8c';cx.stroke();text(r+' m',c[0],c[1]-q,'#fff','600 13px Bahnschrift')}
+    for(const m of team){if(!m.placed||m.lost||m.quiet>20)continue;const q=at(mateAt[m.id]||m);if(Math.hypot(q[0]-c[0],q[1]-c[1])<30)continue;cx.beginPath();cx.moveTo(...c);cx.lineTo(...q);cx.lineWidth=5;cx.strokeStyle='#0008';cx.stroke();cx.lineWidth=2;cx.strokeStyle=mateCol(m.id);cx.stroke()}
+    cx.textAlign='left';cx.textBaseline='alphabetic'}
   for(const m of team){if(!m.placed)continue;const s=mateAt[m.id]||m,p=at(s),off=m.quiet>20||m.lost;if(!inside(p,40))continue;cx.globalAlpha=off?.45:1;
     if(m.off>25){cx.beginPath();cx.arc(p[0],p[1],Math.max(20,m.off/97.5*px),0,7);cx.fillStyle=mateCol(m.id)+'12';cx.fill();cx.setLineDash([4,5]);cx.lineWidth=1.5;cx.strokeStyle=mateCol(m.id)+'90';cx.stroke();cx.setLineDash([])}
     if(m.heading!=null)arrow1(m.id,p,s.h??m.heading,mateCol(m.id),off?.45:1);
     disc(p[0],p[1],19,mateCol(m.id)+'30');shadow(1);disc(p[0],p[1],10,'#fff');shadow(0);disc(p[0],p[1],7.5,mateCol(m.id));cx.globalAlpha=1;block(p[0],p[1],12);
-    labels.push({t:mateName(m,team)+(m.quiet>20?', no signal':m.lost?', was here '+ago(m.since):''),x:p[0],y:p[1],rx:m.heading!=null?27:15,ry:14,c:mateCol(m.id),f:'600 14px Bahnschrift',pr:-1});hits.push({k:'mate'+m.id,x:p[0],y:p[1],r:14,tip:[mateName(m,team),mateWay(m)+'within about '+Math.round(m.off/10)*10+' m'],act:null})}
+    labels.push({t:mateName(m,team)+(m.quiet>20?', no signal':m.lost?', was here '+ago(m.since):closeNow()&&S.position?', '+Math.round(gap(S.position,s)*97.5)+' m':''),x:p[0],y:p[1],rx:m.heading!=null?27:15,ry:14,c:mateCol(m.id),f:'600 14px Bahnschrift',pr:-1});hits.push({k:'mate'+m.id,x:p[0],y:p[1],r:14,tip:[mateName(m,team),mateWay(m)+'within about '+Math.round(m.off/10)*10+' m'],act:null})}
   if(S.position){const p=at(S.position),g=S.position!==S.fix?S.guess:null;
     const fly=g&&g.flying;if(fly&&fly.to){const q=at(fly);cx.beginPath();cx.moveTo(...p);cx.lineTo(...q);cx.setLineDash([12,8]);cx.lineCap='round';cx.lineWidth=8;cx.strokeStyle='#000a';cx.stroke();cx.lineWidth=4.5;cx.strokeStyle='#a5f3c2';cx.stroke();cx.setLineDash([]);cx.lineCap='butt';cx.beginPath();cx.arc(q[0],q[1],30,0,7);cx.fillStyle='#fff06a26';cx.fill();cx.lineWidth=3;cx.strokeStyle='#fff06a';cx.stroke();badge(q[0],q[1],17,'#ffe94d','lz',{square:1,edge:'#fff'});block(q[0],q[1],30);labels.push({t:'Landing here: '+fly.to,x:q[0],y:q[1],rx:34,ry:34,c:'#fff06a',f:'700 18px Bahnschrift',pr:-3})}
-    if(g&&!fly){const r=Math.max(20,g.off/97.5*px);cx.beginPath();cx.arc(p[0],p[1],r,0,7);cx.fillStyle=YOU+'16';cx.fill();cx.setLineDash([4,5]);cx.lineWidth=1.5;cx.strokeStyle=YOU+'a0';cx.stroke();cx.setLineDash([])}
+    if(g&&!fly){const r=Math.max(20,g.off/97.5*px);cx.beginPath();cx.arc(p[0],p[1],r,0,7);cx.fillStyle='#ffffff0a';cx.fill();cx.setLineDash([3,6]);cx.lineWidth=1;cx.strokeStyle='#ffffff50';cx.stroke();cx.setLineDash([])}
     if(trail.length>1){cx.beginPath();trail.forEach((t,i)=>{const q=at(t);i?cx.lineTo(...q):cx.moveTo(...q)});cx.lineTo(...p);cx.lineWidth=3;cx.lineJoin='round';cx.strokeStyle=YOU+'99';cx.stroke()}
     if(S.guess&&S.guess.heading!=null)arrow1('me',p,shown?shown.h:S.guess.heading,YOU,1);
     if(fly){disc(p[0],p[1],25,YOU+'30');badge(p[0],p[1],16,YOU,'heli',{edge:'#fff'});block(p[0],p[1],17)}
-    else{disc(p[0],p[1],19,YOU+'30');shadow(1);disc(p[0],p[1],10,'#fff');shadow(0);disc(p[0],p[1],7.5,YOU===PAINT.green?'#1fc65c':YOU);block(p[0],p[1],12)}
+    else{disc(p[0],p[1],17,'#ffffff18');shadow(1);disc(p[0],p[1],10,'#fff');shadow(0);disc(p[0],p[1],7.5,YOU===PAINT.green?'#1fc65c':YOU);block(p[0],p[1],12)}
     labels.push({t:fly?'You':g?(g.lost?'You were around here':'You, roughly'):'You',x:p[0],y:p[1],rx:fly?22:27,ry:fly?21:14,c:YOU,f:'600 14px Bahnschrift',pr:-1});hits.push({k:'me',x:p[0],y:p[1],r:14,tip:fly?['You, in a helicopter','Followed from your map to the landing zone']:g?['You, estimated','Within about '+Math.round(g.off/10)*10+' m. Last sure '+ago(S.fix.at)]:['You','Cell '+cell(S.position)+', '+ago(S.position.at)],act:null})}
   for(const[n,r]of Object.entries(L.regions)){const p=at(r);if(inside(p,90))labels.push({t:region(n),x:p[0],y:p[1],rx:0,ry:0,c:'#fff',f:'600 '+(px>18?19:16)+'px Bahnschrift',pr:1,mid:true})}
 
@@ -1631,7 +1709,7 @@ const more=(title,rows)=>{if(!rows.length)return;const c=$('card'),a=c.querySele
 const keyRow=id=>{const b=button('',()=>openKey(id),svg('key',16,'var(--key)'),el('span','',L.key_guide[id].name),el('span','cell',S.have[L.key_guide[id].item]>0?'have it':''));return el('li','',b)};
 const boxRows=ds=>{const m={};for(const i of ds)for(const b of L.doors[i].boxes){const r=m[b.box+b.top]||(m[b.box+b.top]={...b,n:0});r.n+=b.n}return Object.values(m).sort((a,b)=>b.top-a.top).map(b=>row(b.kind||'bag',b.top?colour[b.kind]:'var(--dim)',b.box+(b.top?'':' (ordinary)'),'×'+b.n))};
 const doorPics=ks=>{const p=ks.flatMap(k=>L.photos[L.key_guide[k].item]||[]).slice(0,4);if(p.length)$('card').querySelector('.sub').after(el('div','pics',...p.map(photo)))};
-function openDoor(i){const d=L.doors[i];sel={x:d.x,y:d.y};open('Locked door',(region(d.region)||'Near '+nearRegion(d))+', cell '+cell(d),[]);doorPics(d.keys);more(d.keys.length>1?'Opens with any of':'Opens with',d.keys.map(keyRow));more('Likely behind it',boxRows([i]));draw()}
+function openDoor(i){const d=L.doors[i];sel={x:d.x,y:d.y};open(d.keys.some(hasKey)?'You have the key':'Locked door',(region(d.region)||'Near '+nearRegion(d))+', cell '+cell(d),[]);doorPics(d.keys);more(d.keys.length>1?'Opens with any of':'Opens with',d.keys.map(keyRow));more('Likely behind it',boxRows([i]));draw()}
 function openKey(id){
   const k=L.key_guide[id];if(finding?.id==='key:'+id&&!$('card').hidden)return stopFind();
   finding={id:'key:'+id,key:id,name:k.name,spots:k.sources.map(s=>({...s,what:sourceText(s)}))};clusterKey='';sel=null;
@@ -1650,8 +1728,8 @@ function openCluster(c){
 function openPlace(h){
   if(finding)stopFind();const boxes={};for(const l of L.top_loot)if(gap(l,h)<=1.05){const b=boxes[l.box]||(boxes[l.box]={n:0,kind:l.kind});b.n++}
   const order=KINDS.map(k=>k[0]),lz=L.lz.filter(canFly).sort((a,b)=>gap(a,h)-gap(b,h))[0];
-  go(h,3);sel={x:h.x,y:h.y,cells:1};
-  open(h.name,'Near '+region(h.region)+', cell '+cell(h),[...(lz?[row('lz','var(--lz)','Land at '+lz.name,far(gap(lz,h)))]:[]),...Object.entries(boxes).sort((a,b)=>order.indexOf(a[1].kind)-order.indexOf(b[1].kind)||b[1].n-a[1].n).map(([n,b])=>row(b.kind,colour[b.kind],n,'×'+b.n))]);draw()}
+  go(h,3);sel={x:h.x,y:h.y,cells:1};const lp=(L.places||[]).find(p=>gap(p,h)<.05),s1=picked(),can=lp&&canAdd(s1)&&!ahead(s1).some(q=>q.tasks.includes(lp.id));
+  open(h.name,'Near '+region(h.region)+', cell '+cell(h),[...(lz?[row('lz','var(--lz)','Land at '+lz.name,far(gap(lz,h)))]:[]),...Object.entries(boxes).sort((a,b)=>order.indexOf(a[1].kind)-order.indexOf(b[1].kind)||b[1].n-a[1].n).map(([n,b])=>row(b.kind,colour[b.kind],n,'×'+b.n))],can?[(()=>{const b=askB(lp.id,'btn main');if(b.tagName==='BUTTON')b.lastChild.textContent=asksTeam(s1)?'Ask team to add':'Add to my trip';return b})()]:[]);draw()}
 function openLz(z){sel=z;const st=S.lz[z.name],near=L.hotspots.map(h=>[h,gap(h,z)]).filter(h=>h[1]<12).sort((a,b)=>a[1]-b[1]).slice(0,3);
   open(z.name,'Cell '+cell(z)+(S.position?', '+far(gap(S.position,z))+' from you':''),[st==='open'?row('check','var(--you)',whoHas(z)||'Unlocked, you can fly here'):st==='mate'?row('team','#4db8ff',whoHas(z)):st==='locked'?row('lock','var(--go)','Not unlocked yet, it is missing from your in-game map'):row('find','var(--dim)','Not checked yet. Zoom in here on your in-game map'),...near.map(([h,d])=>row('star','var(--soft)',h.name,far(d)))],canFly(z)&&canEdit(picked())?[picked().walk||picked().lz.name===z.name?null:button('btn main',()=>{shut();change({do:'lz',name:z.name},'You land at '+z.name+'.')},'Land here'),picked().out.name===z.name?null:button('btn',()=>{shut();change({do:'out',name:z.name},'You fly out from '+z.name+'.')},'Fly out from here')].filter(Boolean):[]);draw()}
 function openTask(id){const t=S.tasks[id];sel=null;open(t.name,[t.vendor,region(t.region)].filter(Boolean).join(', '),(spotsOf(t).length&&!guess(t)?withSteps(spotsOf(t),t).slice(0,12).map(g=>{const r=row('task','var(--go)',g.text,g.x!=null?cell(g):'');if(g.n)r.firstChild.replaceWith(el('i','no',stepNo(id,g)||''));if(doneHow(id,g))r.className='did';return r}):t.goals.slice(0,8).map(g=>row('task','var(--go)',g))),[button('btn',()=>show(id),svg('find',15),'Pictures and notes'),(()=>{const a=link(t);a.className='btn';a.textContent='Open guide page';return a})()].filter(Boolean));const p=taskPics(id,spotsOf(t));if(p)$('card').querySelector('.sub').after(p);
@@ -1664,7 +1742,7 @@ async function find(id){
 function stopFind(){finding=null;clusterKey='';$('finding').hidden=true;$('card').hidden=true;sel=null;side();controls();draw()}
 function controls(){
   const n={lz:L.lz.length,locks:L.doors.length,tasks:null};for(const l of L.top_loot)n[l.kind]=(n[l.kind]||0)+1;
-  $('layers').hidden=!!finding||calm();
+  $('layers').hidden=!!finding||calm()||!!tight&&cv.clientHeight<560;
   $('layers').replaceChildren(...[['tasks','Tasks','#ffb81c','task'],['lz','LZs','#ffe838','lz'],['locks','Locked doors','#f3ead2','key'],['pvp','PvP','#ff4257','pvp'],['cop','Outposts','#4b95ff','cop'],...KINDS.map(k=>[...k,k[0]])].map(([k,t,c,i])=>{const b=button('',()=>{on[k]=!on[k];store('layers',on);clusterKey='';controls();draw()},svg(i,17),el('span','',t));if(n[k])b.title=n[k]+' on the map';b.style.setProperty('--c',c);b.setAttribute('aria-pressed',on[k]);return b}));
   $('view').replaceChildren(...[['all','Whole map'],['mine',S.team.on?S.team.mates.length>1?'All our quests':'Both our quests':'My quests'],['trip','This trip'],...(S.team.on?[['team','Team routes']]:[]),['follow','Follow me']].map(([m,t])=>{const b=button('',()=>{sel=null;frame(m)},t);b.setAttribute('aria-pressed',mode===m&&!moved);return b}),...(S.plan.stops.length?[(()=>{const b=button('rt',()=>{routeOff=!routeOff;sel=null;peek=null;$('card').hidden=true;controls();render();draw()},svg('route',15),routeOff?'Show route':'Hide route');b.title=routeOff?'Put your route back on the map':'Take your route off the map, to look at other things';return b})()]:[]),...(L.sites.some(s=>s.ready)?[button('',()=>enter(L.sites.filter(s=>s.ready).sort((a,b)=>gap(a,cellAt())-gap(b,cellAt()))[0].id,false),'3D')]:[]));
   const mid=f=>()=>zoomAt(f,...mid1(),true);
@@ -1687,7 +1765,7 @@ addEventListener('keydown',e=>{if(showing&&!/INPUT|TEXTAREA/.test(e.target.tagNa
 new ResizeObserver(()=>draw()).observe(cv);
 
 // ---------------------------------------------------------------- keep in step with the game
-function render(){paints();if(S.team.on!==teamWas){teamWas=S.team.on;if(!S.team.on&&mode==='team')frame('trip');else controls()}if(mode==='offer'&&!offer())frame('trip');if(teamCard&&!teamMode())shut();head();offerBar();if(flightKey!==undefined){flight()}const k=JSON.stringify([S.team.along,S.team.name,S.team.names,S.team.mates.map(m=>m.name),S.base,S.health,S.started,S.doubt,S.scroll,S.unread>3,S.body&&[S.body.at],longer,!!S.order,routeOff,went&&[went.to,went.no],S.steps,S.away,S.tasks_read,S.map_read&&Math.floor((S.now-S.map_read)/60),S.left,S.team.on,S.team.up,S.team.color,S.team.mates.map(m=>[m.id,m.color,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.team.sent,S.losses,S.plan,S.whose,S.did,Object.keys(S.quests||{}),S.going,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;if(teamCard)mode==='offer'?openOffer():openTeam();side();fresh1();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
+function render(){paints();if(S.team.on!==teamWas){teamWas=S.team.on;if(!S.team.on&&mode==='team')frame('trip');else controls()}if(mode==='offer'&&!offer())frame('trip');if(teamCard&&!teamMode())shut();head();offerBar();if(flightKey!==undefined){flight()}const k=JSON.stringify([S.team.asks,S.team.votes,S.papers,S.papers?.length&&S.now-S.papers[0].at>90,S.team.along,S.team.name,S.team.names,S.team.mates.map(m=>m.name),S.base,S.health,S.started,S.doubt,S.scroll,S.unread>3,S.body&&[S.body.at],longer,!!S.order,routeOff,went&&[went.to,went.no],S.steps,S.away,S.tasks_read,S.map_read&&Math.floor((S.now-S.map_read)/60),S.left,S.team.on,S.team.up,S.team.color,S.team.mates.map(m=>[m.id,m.color,m.placed&&cell(m),m.quiet>20,m.lost,m.quests]),S.team.sent,S.losses,S.plan,S.whose,S.did,Object.keys(S.quests||{}),S.going,S.tasks,S.have,S.fixes,S.lz,S.position&&cell(S.position),S.fights.length,S.finds.count,S.finds.recent[0],Object.entries(S.outposts).map(([n,c])=>n+c.owner),live().map(f=>Math.floor((S.now-f.last)/60)),!!S.reads.tasks,pickKey,S.checks,S.learned,S.unsure,S.nearby,S.undo,S.skipped,S.lz_team,!!S.guess?.flying,S.practice.on,S.practice.mb>>4]);if(k!==drawn){if(dragging!=null||document.activeElement?.tagName==='SELECT'&&$('side').contains(document.activeElement)){draw();return}drawn=k;if(teamCard)mode==='offer'?openOffer():openTeam();side();fresh1();if(v&&!moved&&mode!=='follow')glide(target());else draw()}}
 let busy=false;
 let howtoAt;async function poll(){if(busy)return;busy=true;try{if(!L){L=await(await fetch('/layers')).json();S=await state1();controls()}else{S=await state1();if(S.howto!==howtoAt){howtoAt=S.howto;L=await(await fetch('/layers')).json();drawn=''}}howtoAt=S.howto;S.fix=S.position;noteFlight();scanning();place();render();near2();news()}
   catch(e){const n=$('note');n.textContent=e instanceof TypeError&&/fetch/i.test(e.message)?'The helper has stopped. Start it again from its desktop shortcut.':'Something went wrong in this window: '+e.message;n.className='bad'}finally{busy=false}}
@@ -1806,16 +1884,22 @@ const spot1=p=>{const n=(at({x:101,y:0})[0]-at({x:100,y:0})[0])*(resting()?2:4);
 // A teammate's dot runs on at their last speed between messages, and slides over small corrections.
 // .1 s for the way through the relay, .15 s for the sliding itself; it stops running on after a second without news.
 const turn=(a,b)=>((b-a)%360+540)%360-180;
+// How a marker moves: it walks on at the walker's own speed, and what a new reading puts right flows in over about a second
+// instead of hopping there. Under a metre and a half on somebody who stands still is only noise. Far off: straight there.
+function ease(s,x,y,vx,vy,dt,tau=.7){const d=Math.min(dt,250)/1000,M=97.5;s.x+=vx*d;s.y+=vy*d;let rx=x-s.x,ry=y-s.y;const r=Math.hypot(rx,ry)*M;
+  if(r>80){s.x=x;s.y=y;return}
+  const still=Math.hypot(vx,vy)*M<.4;if(still&&!s.go&&r<1.5)return;s.go=still?r>.3:true;
+  const e=1-Math.exp(-d/(still?2*tau:tau)),top=(3+r*.9)*d/M,f=Math.min(e,top/(r/M||1));s.x+=rx*f;s.y+=ry*f}
 function glideMates(dt){const e=1-Math.exp(-Math.min(dt,200)/150),k=[];for(const m of mates?.mates||[]){if(!m.placed)continue;const s=mateAt[m.id]||(mateAt[m.id]={x:m.x,y:m.y,h:m.heading??0});
-  const t=Math.min((m.ago??0)+(performance.now()-matesAt)/1000,1)+.25,x=m.x+(m.vx||0)*t,y=m.y+(m.vy||0)*t;if(gap(s,m)>3){s.x=x;s.y=y}s.x+=(x-s.x)*e;s.y+=(y-s.y)*e;if(m.heading!=null)s.h+=turn(s.h,m.heading)*e;k.push(m.id,spot1(s),m.heading!=null,m.off,m.quiet>20)}
-  for(const f of pals){const s=palAt[f.id]||(palAt[f.id]={x:f.x,y:f.y});if(gap(s,f)>2){s.x=f.x;s.y=f.y}s.x+=(f.x-s.x)*e;s.y+=(f.y-s.y)*e;k.push(f.id,spot1(s),f.ago>>2)}for(const i in palAt)if(!pals.some(f=>f.id==i))delete palAt[i];return k.join()}
+  const t=Math.min((m.ago??0)+(performance.now()-matesAt)/1000,.8)+.1,x=m.x+(m.vx||0)*t,y=m.y+(m.vy||0)*t;ease(s,x,y,m.vx||0,m.vy||0,dt);if(m.heading!=null)s.h+=turn(s.h,m.heading)*e;k.push(m.id,spot1(s),m.heading!=null,m.off,m.quiet>20)}
+  for(const f of pals){const s=palAt[f.id]||(palAt[f.id]={x:f.x,y:f.y});ease(s,f.x,f.y,0,0,dt,.5);k.push(f.id,spot1(s),f.ago>>2)}for(const i in palAt)if(!pals.some(f=>f.id==i))delete palAt[i];return k.join()}
 // While you play, the game gets the graphics card: a full window drawn 30 times a second took a quarter of it.
 // The map is then drawn about 8 times a second, as often as there is news; 30 as soon as you touch the helper.
 let touched=-1e9;for(const k of ['pointermove','pointerdown','wheel','keydown'])addEventListener(k,()=>{touched=performance.now()},{passive:true,capture:true});
 const resting=()=>performance.now()-touched>3000;
 function tick(n){if(resting())setTimeout(()=>requestAnimationFrame(tick),110);else requestAnimationFrame(tick);const dt=n-last;if(dt<(document.hasFocus()?32:80))return;last=n;if(!S||!v)return;const mk=glideMates(dt),changed=mk!==stillMates;stillMates=mk;if(!me||!shown){turnAll();if(changed)draw();return}      // about 30 pictures a second at most
-  const e=1-Math.exp(-Math.min(dt,200)/160);shown.x+=(me.x-shown.x)*e;shown.y+=(me.y-shown.y)*e;if(me.heading!=null)shown.h+=turn(shown.h,me.heading)*e;
-  place();arrive();turnAll();const k=[spot1(shown),me.off,mode,mk].join();if(k===still)return;still=k;
+  const e=1-Math.exp(-Math.min(dt,200)/160);{const q=Math.hypot(me.x-shown.x,me.y-shown.y)*97.5,f=1-Math.exp(-Math.min(dt,250)/(q>4&&q<80?700:260));shown.x+=(me.x-shown.x)*f;shown.y+=(me.y-shown.y)*f}if(me.heading!=null)shown.h+=turn(shown.h,me.heading)*e;
+  place();arrive();tighten();turnAll();const k=[spot1(shown),me.off,mode,mk,tight,docked()].join();if(k===still)return;still=k;
   if(mode==='follow'&&!moved&&!press){cancelAnimationFrame(anim);const t=clamp(target()),d=Math.hypot(t.x-v.x,t.y-v.y)+Math.abs(t.z-v.z)*400;v=d<2?t:{z:v.z+(t.z-v.z)*.35,x:v.x+(t.x-v.x)*.35,y:v.y+(t.y-v.y)*.35};if(d>=2)still=''}
   draw()}
 where();requestAnimationFrame(tick);

@@ -70,7 +70,7 @@ def test_every_change_goes_both_ways(duo):
     have = {t for p in XY(a) for t in p[2]}
     shown(a)
     new = next(t for t in a.open_quests() if t not in have and a.planner.places(t, a.state.d["shared"]["stops"], {}, None))
-    a.change({"kind": "shared", "do": "add", "task": new})
+    a.change({"kind": "shared", "do": "add", "task": new}, agreed=True)
     assert XY(a) == XY(b) and any(new in p[2] for p in XY(b)) and a.guide["tasks"][new]["name"] in b.news["what"][0]["names"]
     z = next(z["name"] for z in a.planner.usable() if z["name"] != a.state.d["shared"]["out"])
     shown(a)
@@ -216,3 +216,151 @@ def test_sent_again_reaches_who_declined_and_who_had_finished(duo, tmp_path):
     a.team.tell(), b.team.tell(), c.team.tell()
     assert not (a.team.offers or b.team.offers or c.team.offers)
     c.team.leave()
+
+
+# ---- adding something: everybody on the route is asked, most of you decide
+
+def crew(tmp_path, n):
+    air, l = Air(), []
+    for c in "abc"[:n]:
+        (tmp_path / c).mkdir()
+        h = app.Helper(state_path=tmp_path / c / "s.json")
+        h.details.want = lambda ids: None
+        h.team = Team(h.state, h.planner.g, spot(150, 140), [("one", 1)], air.link, quests=h.open_quests, zones=h.open_zones, trip=h.going)
+        h.team.moved, h.team.settle = h.moved, h.settle
+        l.append(h)
+    many = [t for t, v in l[0].guide["tasks"].items() if v["spots"] and v["region"] != "Hideout"]
+    for h in l:
+        h.state.see_tasks({t: "active" for t in many[:12]})
+    l[0].team.start()
+    for h in l[1:]:
+        h.team.join(l[0].team.invite())
+    for _ in range(2):
+        for h in l:
+            h.team.stop.set(), h.team.tell()
+    for h in l:
+        h.view()
+    a = l[0]
+    i = next(i for i, s in enumerate(a.plan["stops"]) if len(s["route"]) > 2)
+    a.choose(i, a.plan["stops"][i]["region"], go=True)
+    a.view()
+    assert a.send(next(s for s in a.plan["stops"] if s.get("held")))
+    for h in l[1:]:
+        o, = h.team.offers.values()
+        h.offered(o["id"], True)
+    for h in l:
+        h.team.tell_link(), shown(h)
+    return l
+
+
+@pytest.fixture
+def three(tmp_path):
+    l = crew(tmp_path, 3)
+    yield l
+    for h in l:
+        h.team.leave()
+
+
+@pytest.fixture
+def two(tmp_path):
+    l = crew(tmp_path, 2)
+    yield l
+    for h in l:
+        h.team.leave()
+
+
+def wish(h, loot=False, skip=()):
+    have = {t for p in XY(h) for t in p[2]}
+    return next(t for t in (h.planner.loots if loot else h.open_quests()) if t not in have and t not in skip and h.planner.places(t, h.state.d["shared"]["stops"], {}, None))
+
+
+def on_it(h, t):
+    return any(t in p[2] for p in XY(h))
+
+
+def add(h, t):
+    return h.change({"kind": "shared", "do": "add", "task": t})
+
+
+@pytest.mark.parametrize("loot", [False, True])
+def test_with_three_one_more_yes_is_enough_and_everyone_gets_it(three, loot):
+    a, b, c = three
+    t = wish(b, loot)
+    assert add(b, t) == "asked" and not any(on_it(h, t) for h in three)
+    q, = a.team.view()["asks"]
+    assert (q["task"], q["who"], q["yes"], q["of"], q["vote"]) == (t, b.team.me, 1, 3, None) and t in a.view()["tasks"]
+    c.team.vote(q["id"], False)
+    assert not any(on_it(h, t) for h in three)
+    a.team.vote(q["id"], True)
+    assert all(on_it(h, t) for h in three) and XY(a) == XY(b) == XY(c)
+    assert not any(h.team.view()["asks"] for h in three) and b.team.verdict["ok"]
+    assert a.news["what"][0]["do"] == "add" and a.news["who"] == b.team.me
+
+
+def test_two_say_no_and_it_stays_off(three):
+    a, b, c = three
+    t = wish(a)
+    add(a, t)
+    q, = b.team.view()["asks"]
+    b.team.vote(q["id"], False), c.team.vote(q["id"], False)
+    assert not any(on_it(h, t) or h.team.view()["asks"] for h in three) and not a.team.verdict["ok"]
+
+
+def test_with_two_the_other_one_has_to_agree(two):
+    a, b = two
+    t = wish(a)
+    add(a, t)
+    assert not on_it(a, t)
+    b.team.vote(b.team.view()["asks"][0]["id"], True)
+    assert on_it(a, t) and XY(a) == XY(b)
+
+
+def test_nobody_answers_and_it_lapses(two):
+    a, b = two
+    t = wish(a)
+    add(a, t)
+    a.team.asks[0]["at"] -= 200
+    a.settle()
+    assert not on_it(a, t) and a.team.verdict["late"] and not b.team.view()["asks"]
+
+
+def test_both_ask_for_the_same_thing_and_that_is_a_yes(two):
+    a, b = two
+    t = wish(a)
+    add(a, t), add(b, t)
+    assert on_it(a, t) and XY(a) == XY(b) and sum(t in p[2] for p in XY(a)) <= len(a.planner.places(t, a.state.d["shared"]["stops"], {}, None))
+
+
+def test_two_questions_at_once_both_get_on(three):
+    a, b, c = three
+    t = wish(a)
+    u = wish(a, skip=[t])
+    add(a, t), add(b, u)
+    for q in c.team.view()["asks"]:
+        c.team.vote(q["id"], True)
+    assert all(on_it(h, x) for h in three for x in (t, u)) and XY(a) == XY(b) == XY(c)
+
+
+def test_you_can_take_it_back_and_old_helpers_do_not_hold_you_up(two):
+    a, b = two
+    t = wish(a)
+    add(a, t)
+    a.team.vote(a.team.asks[0]["id"], None)
+    assert not b.team.view()["asks"] and not a.team.asks
+    a.team.mates[b.team.me]["b"] = None                 # a teammate whose version cannot answer
+    assert add(a, t) != "asked" and on_it(a, t) and XY(a) == XY(b)
+
+
+def test_a_strange_ballot_is_refused(two):
+    a, _ = two
+    for bad in ([[["x", "y", "z", 0, []]], []], [[], [["../x", 1]]], [[]], 5):
+        with pytest.raises((ValueError, TypeError)):
+            Team._check_ballot(bad, a.planner.g)
+
+
+def test_loot_on_a_trip_of_your_own(duo):
+    a, _ = duo
+    s = next(s for s in a.plan["stops"] if s.get("held"))
+    t = next(t for t in a.planner.loots if a.planner.places(t, s["route"], {}, None))
+    a.change({"kind": "held", "do": "add", "task": t})
+    assert on_it(a, t) and any(t in p["tasks"] for p in shown(a)["route"])

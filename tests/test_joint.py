@@ -4,6 +4,7 @@ import secrets
 import time
 from math import cos, hypot, radians, sin
 
+import numpy as np
 import pytest
 
 from gzwhelper import app
@@ -175,3 +176,74 @@ def test_a_teammate_without_a_place_gets_one_from_your_compass(duo):
     a.team.looks([(195, 30.0, 2.0)], time.time())
     g = b.watcher.track.live()
     assert far(g, 150 + 195 * sin(radians(30)) / CELL, 140 + 195 * cos(radians(30)) / CELL) < 3 and g["off"] < 60
+
+
+def three(off=60):
+    from gzwhelper.joint import Squad
+    s = Squad()
+    for i in "abc":
+        s.moved(i, (1, 0.0, 0.0, 0.0), {"x": 150.0, "y": 140.0, "off": off, "lost": False})
+    return s
+
+
+def test_two_compasses_together_tell_who_is_who():
+    s = three()
+    assert s.looks("b", [(18, 180.0, 2.0)], 100.0) in ({}, {"a": 0}, {"c": 0})         # somebody 18 m south of b
+    got = s.looks("a", [(18, 0.0, 2.0), (30, 90.0, 2.0)], 100.5, total=2)               # a sees one 18 m north: that is b, so the other one is c
+    assert got == {"b": 0, "c": 1}
+    for i, east, north in (("b", 0, 18), ("c", 30, 0)):
+        x, y, off = s.apart("a", i)
+        assert abs(x - east) < 6 and abs(y - north) < 6 and off < 15
+
+
+def test_an_old_look_or_one_that_fits_two_names_nobody():
+    s = three()
+    s.heard["b"] = 100.0, [(18, 180.0, 2.0)]
+    assert s._echo("a", [(18, 0.0, 2.0)], ["b", "c"], 110.0) == {}
+    s.heard["c"] = 100.0, [(18, 180.0, 2.0)]
+    assert s._echo("a", [(18, 0.0, 2.0)], ["b", "c"], 100.2) == {}
+
+
+def test_both_close_by_are_used_before_the_names_are_known_but_not_far_apart_ones():
+    s = three()
+    assert set(s.looks("a", [(5, 10.0, 2.0), (18, 200.0, 2.0)], 100.0, total=2)) == {"b", "c"}
+    assert sorted(round(hypot(*s.apart("a", i)[:2]) / 6) for i in "bc") == [1, 3]
+    s = three()
+    assert s.looks("a", [(5, 10.0, 2.0), (18, 200.0, 2.0)], 100.0, total=3) == {}              # a fourth one: could be anybody
+    s = three(300)
+    assert s.looks("a", [(150, 10.0, 2.0), (160, 200.0, 2.0)], 100.0, total=2) == {}
+
+
+def test_a_look_with_the_count_of_your_squad_is_checked_too():
+    from gzwhelper.team import Team
+    t = Team.__new__(Team)
+    assert t._check([1, "s", 1, 0.0, 0.0, [[5, 1.0, 2.0]], 2])[-1] == 2 and len(t._check([1, "s", 1, 0.0, 0.0, [[5, 1.0, 2.0]]])) == 6
+    with pytest.raises(ValueError):
+        t._check([1, "s", 1, 0.0, 0.0, [[5, 1.0, 2.0]], 99])
+
+
+def test_who_is_hidden_behind_another_marker_is_in_that_direction():
+    s = three(40)
+    for i, e, n in (("b", 0, 20), ("c", 25, 30)):
+        s._name("a", i, np.array([float(e), float(n)]), np.eye(2) * 100)
+    before = s.apart("a", "c")
+    for k in range(6):
+        s.looks("a", [(20, 0.0, 2.0)], 100.0 + 4 * k, total=1, rest=[0.0, 0, 0, []])
+    east, north, _ = s.apart("a", "c")
+    assert abs(east) < abs(before[0]) * .6 and north > 10 and abs(s.apart("a", "b")[1] - 20) < 5
+
+
+def test_a_weak_hint_said_again_and_again_makes_nobody_sure():
+    s = three(60)
+    off = s.apart("a", "b")[2]
+    for k in range(40):
+        s.looks("a", [], 100.0 + .5 * k, total=1, rest=[0.0, 0, 1, []])
+    assert s.apart("a", "b")[2] > .6 * off
+
+
+def test_what_the_compass_says_without_numbers_is_checked():
+    t = Team.__new__(Team)
+    ok = [1, "s", 1, 0.0, 0.0, [], 2, [10.0, 0, 1, [[20.0, 3.0]]]]
+    assert t._check(ok)[-1] == [10.0, 0, 1, [(20.0, 3.0)]]
+    with pytest.raises((ValueError, TypeError)):
+        t._check([*ok[:-1], [10.0, 0, 1, [["x", 3.0]]]])

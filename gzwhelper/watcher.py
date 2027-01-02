@@ -10,7 +10,7 @@ from math import cos, hypot, radians, sin
 import cv2
 import numpy as np
 
-from . import match, capture, fit, flight, hud, lobby, loot, mapread, marks, progress, questmap, readers, screens
+from . import match, capture, fit, flight, hud, lobby, loot, mapread, marks, minimap, papers, progress, questmap, readers, screens
 from .friends import WIDE, Friends, who
 from .practice import Practice
 from .scan import Scan
@@ -21,6 +21,8 @@ BODY = 3600             # seconds what you carried stays on your body (patch not
 MAP_AGAIN = 10               # seconds until an open map that lies still is read in full once more
 LOOK = 120                  # milliseconds between two pictures of the game: Windows keeps to this, about eight a second
 STRIDE, STILL_FOR, REST = .19, 3, .38     # standing still for a while, the scene is compared half as often
+NO_MINI = hud.MASK.copy()               # with the small map open the steps are measured beside it
+NO_MINI[minimap.BOX[0] - 6:minimap.BOX[1] + 6, minimap.BOX[2] - 6:minimap.BOX[3] + 6] = 0
 
 
 class Watcher(threading.Thread):
@@ -36,10 +38,13 @@ class Watcher(threading.Thread):
         self.note, self.tab, self.last_read, self.error = "Starting", None, None, None
         self.reads = {}
         self.scan = Scan(Path(root) / "data" / "scans")
-        self.track, self.practice = Tracker(state.d.get("track")), Practice(Path(root) / "data" / "practice")
+        self.track, self.practice = Tracker(state.d.get("track")), Practice(Path(state.path).parent / "raids")          # beside your own state, so a test never writes into it
         self._heading_at = self._slow_at = self._marks_at = 0.0
         self._lost_walk, self._walk_at, self._faults = 0.0, 0.0, []     # seconds you walked without a compass to read
         self._open, self._unread = [None, 0.0, False], {"map": 0, "tasks": 0}         # times a menu was open and could not be read
+        self._pin_read = False
+        self.mini, self._mini, self._mini_at, self._mini_shot, self._mini_far = minimap.MiniMap(Path(root) / "data" / "map"), 0, 0.0, None, None      # the small map: looks in a row, and a place far from where you were
+        self._mini_scan = 0.0
         self._mark_shot, self._metres = None, {}          # the strip above the compass, and the last distance read there
         self._saved, self._misses, self._beside = 0.0, 0, {}
         self._slow, self._views, self._move, self.cap = (0.0, None), [], (0.0, None, None), None
@@ -48,11 +53,13 @@ class Watcher(threading.Thread):
         self.finds = loot.Finds(state, loot.Prices(Path(root) / "data" / "prices.json"), items, guide["loot"] + guide["top_loot"])
         self._shot, self._named, self._bag_at = None, (0.0, None), 0.0
         self.fast = hud.FastCompass(Path(root) / "data" / "compass.npy")
+        self.papers, self.noted = papers.Papers(state, guide, Path(state.path).parent / "papers"), lambda row: None
         self.regions = {t["region"] for t in guide["tasks"].values()}
         self.stations = {l["name"].lower(): (d["id"], l["level"]) for d in guide["hideout"]["stations"] for l in d["levels"]}
         self.parts = {v["name"].lower(): k for k, v in guide["items"].items() if v["cat"] in ("hideout", "tools")}
         self.not_outposts = [z["name"] for z in guide["lz"]] + list(self.regions) + sorted({t["vendor"] for t in guide["tasks"].values()})
-        self.looks = lambda seen, now: None         # your squad on your compass, for the sum of all of you
+        self._near = False              # someone of your squad is close: then the compass is read twice as often
+        self.looks = lambda seen, now, total=None, rest=None: None         # your squad on your compass, for the sum of all of you
         self.friends, self.mates, self.sighted = Friends(), lambda now: [], lambda who, x, y, off, now: None
         self.squad = lambda marks, now: None            # who wants to know where your squad is
         self.stop_flag = threading.Event()
@@ -193,6 +200,7 @@ class Watcher(threading.Thread):
                 self.order = self.told_order = None
                 self.state.d["left"] = time.time()
                 self.progress.forget_codes()
+                self.papers.leave()
                 self.state.save()
             self.away, self._back = how, 0
 
@@ -452,9 +460,15 @@ class Watcher(threading.Thread):
             old, view, move = None, *self._move[1:]
         else:
             view = hud.small(frame)
+            mini = minimap.is_open(view)
+            self._mini = self._mini + 1 if mini else 0
+            if self._mini > 1 and now - self._mini_at >= .5:
+                self._mini_at, self._mini_shot = now, (now, view)
+                y0, y1, x0, x1 = (4 * n for n in minimap.BOX)
+                self.practice.part(now, "mini", frame[y0:y1, x0:x1])
             old = next((v for v in reversed(self._views) if .17 <= now - v[0] < .6), None)
             self._views = [v for v in self._views if now - v[0] < .6] + [(now, view)]
-            move = hud.motion(old[1], view, now - old[0]) if old else None
+            move = hud.motion(old[1], view, now - old[0], NO_MINI if mini else hud.MASK) if old else None
             self._move = now, view, move
             if not move or move[1] > MOVING / 2:
                 self._moved_at = now
@@ -467,13 +481,13 @@ class Watcher(threading.Thread):
         self.track.step(now, heading, move)
         self.boarding(now, view, heading, move)
         self.scan.see(now, frame, view, heading, rate, self.track.guess())
-        if heading is None or loot.prompt_open(frame):
+        if heading is None or loot.prompt_open(frame) or self.papers.waiting(now) or self.papers.due(now):
             self._shot = (now, frame, heading is not None)
-        if heading is not None and now - self._marks_at > .8:
+        if heading is not None and now - self._marks_at > (.45 if self._near else .8):
             self._marks_at, self._mark_shot = now, (now, marks.strip(frame, self.fast.row).copy(), heading)
-        if old:
+        if old:                                 # every measurement as numbers, and now and then the two pictures it came from
             self.practice.keep(now, old[1], view, frame, dt=round(now - old[0], 3), heading=heading and round(heading, 1),
-                               rate=rate, move=move and [None if v is None else round(v, 2) for v in move])
+                               move=move and [None if v is None else round(v, 2) for v in move], at=self.track.where())
 
     def strolled(self, spot, now):
         """You walk on with the map open: your arrow moves and the map does not, so the dot goes along."""
@@ -484,16 +498,41 @@ class Watcher(threading.Thread):
                 self.state.see_position(spot, now)
                 self.track.fix(*spot, now)
 
+    def small_map(self, now, view):
+        """You hold the small map open: it shows where you are, and you walk on."""
+        g = self.track.guess()
+        if g and g.get("flying"):
+            return
+        got = self.mini.find(view, (g["x"], g["y"], g["off"]) if g and not g["lost"] else None, now - self._mini_scan > 5)
+        if not got:
+            if now - self._mini_scan > 5:
+                self._mini_scan = now
+                self.practice.note(t=round(now, 2), mini=None)
+            return
+        x, y, like = (round(float(v), 3) for v in got)
+        self.practice.note(t=round(now, 2), mini=[x, y, like, round(self.mini.zoom, 2)], guess=g)
+        if not g or g["lost"] or hypot(x - g["x"], y - g["y"]) * 97.5 > 3 * g["off"] + 60:          # nothing to compare with, or that far off: only when the next look says so too
+            far, self._mini_far = self._mini_far, (now, x, y)
+            if not far or now - far[0] > 4 or hypot(x - far[1], y - far[2]) * 97.5 > 40:
+                return
+        self._mini_far = None
+        self.state.see_position((x, y), now)
+        self.track.glance(x, y, now)
+
     def pinned(self, frame):
         """Your own waypoint on the open map: from then on the distance on your compass says where you are."""
         spot = mapread.find_pin(frame, self._scale)
         if spot and spot != self.state.d.get("pin"):
             self.state.d["pin"] = list(spot)
             self._metres.pop("pin", None)
+        self._pin_read = bool(spot)             # a waypoint can only be moved on the map, so one read off it stays put until the next time
 
     def marked(self, ocr, now, img, heading):
         """The distances above the compass. One reading alone may be a misread digit: the next one has to go with it."""
-        for kind, off, metres in marks.read(ocr, img):
+        seen = marks.read(ocr, img)
+        if seen:
+            self.practice.note(t=round(now, 2), marks=seen, pin=self.state.d.get("pin"), to=heading and round(heading, 1))
+        for kind, off, metres in seen:
             before, self._metres[kind] = self._metres.get(kind), (now, metres)
             if not before or now - before[0] > 6 or abs(metres - before[1]) > 9 * (now - before[0]) + 4:
                 continue
@@ -503,13 +542,16 @@ class Watcher(threading.Thread):
                 if not pin:
                     self.track.sight(metres, now, way, sure)
                 elif not self.track.mark(*pin, metres, now, way, sure) and self.track.odd >= 6:
-                    self.state.d["pin"] = None          # moved while the helper could not see it: work out the new place
+                    if not self._pin_read:
+                        self.state.d["pin"] = None      # moved while the helper could not see it: work out the new place
+                    elif way is not None and not self.mates(now):       # the waypoint is right, so it is you who is somewhere else. In a squad it may be a teammate's
+                        self.track.place(*pin, metres, now, way, sure)
             else:
                 near = self.track.fits([(z["x"], z["y"]) for z in self.guide["lz"]], metres)
                 if len(near) == 1:
                     self.track.mark(*near[0], metres, now, way, sure, 10)
 
-    def company(self, now, heading, seen):
+    def company(self, now, heading, seen, rest=None):
         """The friends above your compass. A teammate there puts both of you right; anyone else goes on your map."""
         t, me = self.track, self.track.live()
         if not me or me.get("flying") or self.away:
@@ -519,10 +561,12 @@ class Watcher(threading.Thread):
             if off is not None:
                 way, sure = marks.bearing(heading, off, hud.STEP)
                 spots.append((kind, metres, way, sure, sin(radians(way)) * metres / 97.5, cos(radians(way)) * metres / 97.5))
+        squad = [m for k, m, *_ in spots if k == "green"]
+        self._near = min(squad) < 150 if squad else self._near and any(k == "green" for k, *_ in seen)
         team, green = self.mates(now), any(k == "green" for k, *_ in seen)
         # Green is your squad. Without any green your teammate may be in another squad: then they are blue like everyone else.
         mine = [s for s in spots if s[0] == "green"] if green else spots
-        both = self.looks([(s[1], s[2], s[3]) for s in mine], now) if green and mine else None
+        both = self.looks([(s[1], s[2], s[3]) for s in mine], now, sum(rest[1:3]) + len(rest[3]) + len(mine) if rest else sum(k == "green" for k, *_ in seen), rest) if (green or rest and rest[3]) and (mine or rest) else None
         if both is not None:
             known = [s for s in mine if (s[1], s[2], s[3]) in both]
             return self.friends.see((me["x"], me["y"]), heading, [(me["x"] + s[4], me["y"] + s[5], me["off"] + max(3, s[1] * radians(s[3])), s[0], s[1]) for s in spots if s not in known], now) if not me["lost"] else None
@@ -572,9 +616,17 @@ class Watcher(threading.Thread):
         while not self.stop_flag.wait(.12):
             shot, self._shot = self._shot, None
             strip, self._mark_shot = self._mark_shot, None
+            small, self._mini_shot = self._mini_shot, None
+            if small:
+                try:
+                    self.small_map(*small)
+                except Exception as e:
+                    self.fault(e)
+                    self.stop_flag.wait(1)
             if strip and marks.squares(strip[1]):
                 try:
-                    self.company(strip[0], strip[2], marks.friends(self.reader(), strip[1]))
+                    seen = marks.friends(self.reader(), strip[1])
+                    self.company(strip[0], strip[2], seen, marks.rest(seen, strip[1], strip[2], hud.STEP))
                 except Exception as e:
                     self.fault(e)
             elif strip:
@@ -704,9 +756,14 @@ class Watcher(threading.Thread):
         if not rows or now - self._said.get(said, 0) < 20:
             return
         self._said = {k: t for k, t in self._said.items() if now - t < 20} | {said: now}
+        every = {v["name"] for v in self.guide["tasks"].values()}
         names = {t: (v["name"], self.steps_of(t)) for t, v in self.guide["tasks"].items() if self.state.status(t) == "active"}
-        done = progress.toast(rows, names, {v["name"] for v in self.guide["tasks"].values()})
-        for t in progress.toast_failed(rows, names, {v["name"] for v in self.guide["tasks"].values()}):
+        done, failed = progress.toast(rows, names, every), progress.toast_failed(rows, names, every)
+        if not done and not failed and any(progress.WORDS.search(r["t"]) for r in rows):        # about a quest nobody saw you take: the game says that you have it
+            names = {t: (v["name"], self.steps_of(t)) for t, v in self.guide["tasks"].items() if t not in names and self.matcher.find(v["name"], self.state.d["faction"]) == t}
+            done, failed = progress.toast(rows, names, every), progress.toast_failed(rows, names, every)
+            self.state.see_tasks({g["task"]: "active" for g in done}, now)
+        for t in failed:
             self.state.see_tasks({t: "failed"}, now)
         for g in done:
             if g.get("whole"):
@@ -811,18 +868,40 @@ class Watcher(threading.Thread):
             self.took_off(left, o)
             self.flights.note(t=round(now, 2), left=round(left, 2), order=[o["from"][0], o["to"][0]])
 
+    def paper(self, ocr, now, frame, prompt):
+        """A paper you point at or have open: the code on it, and the door it is for."""
+        p = self.papers
+        with self.state.lock:
+            active = {t for t in self.state.d["tasks"] if self.state.status(t) == "active"}
+        row = p.look(ocr, frame, now, active, prompt) if p.waiting(now) and self.tab is None else p.end(now, active)
+        if row:
+            self.noted(row)
+
     def item_look(self, ocr, now, frame, walking):
+        open_ = walking and loot.prompt_open(frame)
+        if self.papers.now and not open_:
+            self.paper(ocr, now, frame, False)
+            if walking:
+                return
         if walking:                                     # the game view, with a prompt open
             y0, y1, x0, x1 = loot.PROMPT
             crop = frame[y0:y0 + 40, x0:x1].min(axis=2) > 150            # the white name: read again only when it changes
             old = self._named
             if old[1] is not None and now - old[0] < 4 and (crop != old[1]).mean() < .004:
+                if self.papers.now and now - self.papers.now["at"] < 4:
+                    self.papers.still(now)
+                    self._named = (now, old[1])
+                    return self.paper(ocr, now, frame, True)
                 if self.finds.look and now - old[0] < 1:
                     self.finds.look["at"] = now
                     self._named = (now, old[1])
                     return
             got = loot.read_prompt(ocr, frame)
             self._named = (now, crop)
+            if got and "Read" in got[1]:
+                self.papers.point(got[0], self.track.guess(), now)
+                if "Take" not in got[1]:
+                    return
             if got:
                 spot = self.track.guess()
                 home = self.finds.seen(*got, spot, now)
@@ -908,8 +987,11 @@ class Watcher(threading.Thread):
         found = readers.read_tasks_tab(rows, *who)
         view, mine = readers.read_task_view(rows, *who), st.on_list()
         mine = mine | {t for g in view["groups"] for t in g[2]}
-        # a quest can stand among the finished ones from last time, and among yours again
-        st.see_tasks({t: s for t, s in found.items() if s not in ("done", "failed") or t not in mine}, now)
+        # A quest can stand among the finished ones from last time, and among yours again. So an old row there ends nothing you
+        # have, unless you died since it was last seen; a list read from top to end lets go of the others (see_list).
+        with st.lock:
+            have = {t for t in found if st.status(t) == "active" and t not in st.d["doubt"]}
+        st.see_tasks({t: s for t, s in found.items() if s not in ("done", "failed") or t not in mine and t not in have}, now)
         if found:                           # a bright line in the game can look like this tab for a moment
             st.d["tasks_read"] = now
             self._open[2] = True

@@ -160,7 +160,7 @@ def test_steps_are_measured_every_other_picture_and_the_dot_goes_the_same_way(tm
         n = [0]
         clock = [0.]
 
-        def motion(a, b, dt):
+        def motion(a, b, dt, *_):
             n[0] += 1
             way = 0 if clock[0] % 20 < 14 else 45              # forward, then a while on the diagonal
             return way + moves.normal(0, 9), 60 + moves.normal(0, 8), .8, 4.

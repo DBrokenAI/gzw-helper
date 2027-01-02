@@ -71,6 +71,8 @@ def test_watcher_moves_the_dot_and_keeps_practice_pictures(ocr, tmp_path):
     g = json.loads((FIX.parent / "guide.json").read_text("utf8"))
     w = Watcher(g, State(tmp_path / "s.json"), TaskMatcher(g["tasks"]), ItemMatcher(g["items"]), tmp_path)
     w.ocr = ocr
+    assert not w.practice.on                        # nobody is recorded unasked
+    w.practice.switch(True)
     w.fast = hud.FastCompass(FIX.parent / "compass.npy")
     a = cv2.imread(str(FIX / "field1.png"))         # facing 295 degrees
     b = cv2.resize(a, None, fx=1.03, fy=1.03)[21:21 + 1440, 38:38 + 2560]        # everything a little nearer
@@ -81,7 +83,9 @@ def test_watcher_moves_the_dot_and_keeps_practice_pictures(ocr, tmp_path):
         w.walk(b, i / 10)
     got = w.track.live()
     assert got["moving"] == 1 and got["x"] < 149.8 and got["y"] > 150.08 and abs(got["heading"] - 295) < 1
-    assert len(list((tmp_path / "data" / "practice").glob("*.jpg"))) >= 8
+    assert 2 <= len(list((tmp_path / "raids").glob("*.jpg"))) <= 4
+    rows = [json.loads(l) for f in (tmp_path / "raids").glob("*.jsonl") for l in f.read_text("utf8").splitlines()]
+    assert len(rows) > 30 and abs(rows[-1]["at"][0] - got["x"]) < .05 and rows[-1]["move"]
     w.practice.switch(False)
     assert not w.practice.on
 

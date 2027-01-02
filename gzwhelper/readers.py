@@ -68,6 +68,15 @@ PANEL_TITLE = (160, 210, 1825, 2440)
 STATION = (180, 900, 1970, 2520)
 
 
+HEAD = re.compile(r"(.+?)\s*(?:Region\s*)?\((\d+)\)?$")
+
+
+def heading(r):
+    """(name, how many) when this line is the heading of a group of your quests: "Sawmill Region (4)" or "Hideout (2)"."""
+    m = HEAD.match(r["t"].strip()) if r["x"] < 130 and not re.search(r"\bTASKS\b", r["t"]) else None
+    return m and (m[1], int(m[2]))
+
+
 def read_tasks_tab(rows, matcher, faction=None, regions=()):
     """The Tasks screen's list. Each row is 100 px high, with the name upper
     left and the status on the right, about 14 px lower."""
@@ -75,9 +84,8 @@ def read_tasks_tab(rows, matcher, faction=None, regions=()):
     marks = [(r, status_of(r["t"])) for r in rows if r["x"] > 600]
     region, found = None, {}
     for r in sorted(rows, key=lambda r: r["y"]):
-        head = re.match(r"(.+?)\s*Region\s*\(\d+\)?", r["t"])
-        if head:
-            region = known.get(_plain(head[1]))
+        if head := heading(r):
+            region = known.get(_plain(head[0]))
             continue
         if _ending(r):
             region = None
@@ -112,8 +120,8 @@ def read_task_view(rows, matcher, faction=None, regions=()):
     past = _past(rows)
     mine = [r for r in rows if past is None or r["y"] < past]
     known = {_plain(r) for r in regions if r}
-    heads = [r for r in mine if r["x"] < 130 and re.search(r"Region", r["t"], re.I)]
-    good = [r for r in heads if (m := re.match(r"(.+?)\s*Region\s*\((\d+)\)", r["t"])) and _plain(m[1]) in known]
+    heads = [r for r in mine if heading(r) or r["x"] < 130 and re.search(r"Region", r["t"], re.I)]
+    good = [r for r in heads if (h := heading(r)) and r["t"].rstrip().endswith(")") and _plain(h[0]) in known]
     return {"top": any(re.search(r"ACTIVE\s*TASKS", r["t"]) for r in rows), "end": past is not None, "bad": len(heads) != len(good), "groups": read_task_groups(rows, matcher, faction, regions)}
 
 
@@ -122,7 +130,7 @@ def read_task_groups(rows, matcher, faction=None, regions=()):
     None is the region whose heading is scrolled off the top."""
     past = _past(rows)
     rows = [r for r in rows if past is None or r["y"] < past]
-    heads = sorted((r["y"], m[1], int(m[2])) for r in rows if (m := re.match(r"(.+?)\s*Region\s*\((\d+)\)", r["t"])))
+    heads = sorted((r["y"], *h) for r in rows if (h := heading(r)) and r["t"].rstrip().endswith(")"))
     known, out = {_plain(r): r for r in regions if r}, []
     marks = [r for r in rows if r["x"] > 600 and status_of(r["t"])]
     for i, (y, name, n) in enumerate([(-1, None, None), *heads]):
